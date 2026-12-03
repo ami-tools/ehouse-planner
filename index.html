@@ -1423,7 +1423,7 @@ function renderPlan() {
   chainH([-L/2 - T, -L/2, L/2, L/2 + T, ...xCuts], dy, roomLab(xWalls));
   const rOut = Math.max(L/2 + T, ...outSwing('right').map(r => r[2] + px(4)));   // clear of doors opening out
   // left side, from the building out: floor equipment in the left-hand room, internal width, external width
-  const xEnd = Math.min(L/2, ...xCuts), leftEq = S.items.filter(i => i.type === 'block' && center(i)[0] < xEnd);   // floor equipment only
+  const xEnd = Math.min(L/2, ...xCuts), leftEq = S.items.filter(i => (i.type === 'block' && center(i)[0] < xEnd) || (i.type === 'wall_equipment' && i.wall === 'left'));   // floor equipment and equipment on the left wall
   const yIn = leftEq.flatMap(i => { const r = bbox(i); return [r[1], r[3]]; }).filter(v => v > -W/2 + 1 && v < W/2 - 1);
   if (yIn.length) chainV([-W/2, W/2, ...yIn], dx, (p, q) => fmt(q - p));
   const dxIn = dx - px(40);
@@ -1431,6 +1431,9 @@ function renderPlan() {
     chainV([-W/2 - T, -W/2, W/2, W/2 + T], dxIn, roomLab(yWalls));
     chainV([-W/2 - T, -W/2, W/2, W/2 + T, ...yCuts], rOut + dimOff, roomLab(yWalls), true);
   } else chainV([-W/2 - T, -W/2, W/2, W/2 + T, ...yCuts], dxIn, roomLab(yWalls));
+  // equipment on the right wall: its own string on the right of the building (beyond the room string when there is one)
+  const rightEq = S.items.filter(i => i.type === 'wall_equipment' && i.wall === 'right').flatMap(i => { const r = bbox(i); return [r[1], r[3]]; }).filter(v => v > -W/2 + 1 && v < W/2 - 1);
+  if (rightEq.length) chainV([-W/2, W/2, ...rightEq], rOut + dimOff + (vRight ? px(40) : 0), (p, q) => fmt(q - p), true);
   if (T) { dimH(-L/2 - T, L/2 + T, dy - px(40), `${fmt(L + 2*T)} external`); dimV(-W/2 - T, W/2 + T, dxIn - px(40), `${fmt(W + 2*T)} external`); }
   // equipment strings: edges of the equipment in each half, with the room ends and internal walls
   const eqs = S.items.filter(i => i.type === 'block' || i.type === 'wall_equipment');
