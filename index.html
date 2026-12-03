@@ -1788,7 +1788,7 @@ const dimLocked = (it, key) => !!(it.dlk && it.dlk[key]);
 const dimSide = key => key.replace(/^(lad-|lt-|hv-)/, '');
 const dimRect = it => it.type === 'ladder' ? ladRect(it) : S.light.items.includes(it) ? lightRect(it) : bbox(it);
 function dimShift(it, dx, dy) {
-  if (it.type === 'ladder') { it.x1 += dx; it.x2 += dx; it.y1 += dy; it.y2 += dy; } else if (it.cx !== undefined) { it.cx += dx; it.cy += dy; } else { it.x += dx; it.y += dy; }
+  if (it.type === 'ladder') { it.x1 += dx; it.x2 += dx; it.y1 += dy; it.y2 += dy; } else if (it.cx !== undefined) { for (const q of (it.type === 'block' ? lockGroup([lockOwner(it)]) : [])) if (q !== it) { q.cx += dx; q.cy += dy; } it.cx += dx; it.cy += dy; } else { it.x += dx; it.y += dy; }   // equipment locked together moves as one
 }
 function dimStop(r) {   // the neighbour now: [x1, y1, x2, y2], or the building face
   const L = S.room.length / 2, W = S.room.width / 2, i = r.ref.indexOf(':'), k = i < 0 ? r.ref : r.ref.slice(0, i), id = i < 0 ? null : +r.ref.slice(i + 1);
