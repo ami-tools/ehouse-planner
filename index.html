@@ -7585,7 +7585,7 @@ new ResizeObserver(() => renderPlan()).observe(document.querySelector('.plan-fra
 document.addEventListener('keyup', e => { if (e.code === 'Space') { spaceDown = false; svg.classList.remove('pan-ready'); } });
 window.addEventListener('blur', () => { spaceDown = false; svg.classList.remove('pan-ready'); });
 /* ---------- public build: request a quote and the link to my layout ---------- */
-const QUOTE_EMAIL = "sales@your-domain.example", QUOTE_ENDPOINT = "";
+const QUOTE_EMAIL = "projects@ami-au.io", QUOTE_ENDPOINT = "";
 const b64u = u8 => { let s = ''; for (const b of u8) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64u = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 async function packLayout() {
