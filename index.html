@@ -4078,8 +4078,7 @@ dimEdit.addEventListener('blur', () => closeDimEdit(true));
 
 /* ---------- zoom and pan ---------- */
 function clampView() {
-  if (view.zoom <= 1) { view.cx = 0; view.cy = 0; return; }   // at or below fit, keep the building centred
-  const L = S.room.length / 2 + wallT(), W = S.room.width / 2 + wallT();
+  const L = S.room.length / 2 + wallT(), W = S.room.width / 2 + wallT();   // the view can be panned at any zoom (middle button or Space + drag); Fit centres it again
   view.cx = clamp(view.cx, -L, L); view.cy = clamp(view.cy, -W, W);
 }
 function syncZoom() { $('zoomFit').textContent = Math.round(view.zoom * 100) + '%'; $('floorBtn').setAttribute('aria-pressed', S.showFloor); }
@@ -4089,6 +4088,7 @@ function zoomAt(f, x, y) {
   const z = clamp(view.zoom * f, 0.5, 40); f = z / view.zoom;
   if (Math.abs(f - 1) < 1e-9) return;
   view.cx = x + (view.cx - x) / f; view.cy = y + (view.cy - y) / f; view.zoom = z;
+  if (z <= 1) { view.cx = 0; view.cy = 0; }   // zooming out to fit centres the building; pan afterwards
   renderPlan(); syncZoom();
 }
 function fitView() { view.zoom = 1; view.cx = view.cy = 0; renderPlan(); syncZoom(); }
