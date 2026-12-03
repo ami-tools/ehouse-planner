@@ -1104,7 +1104,7 @@ function exportData() {
     x0:r1(q.cx - q.width / 2), y0:r1(q.cy - q.depth / 2), x1:r1(q.cx + q.width / 2), y1:r1(q.cy + q.depth / 2), ...(q.pinned ? {pinned:true} : {}), ...(q.dlk ? {dim_locks:q.dlk} : {})}));
   if (S.ladders.length) data.cable_ladders = S.ladders.map(l => ({id:l.id, number:l.number, kind:l.kind, x1:r1(l.x1), y1:r1(l.y1), x2:r1(l.x2), y2:r1(l.y2),
     length:r1(ladLen(l)), width:l.width, elevation:l.elevation, rail_height:l.rail, level:lvlOf(l).name, level_id:lvlId(l), ...(l.elOwn ? {elevation_override:true} : {}),
-    ...(l.drop1 || l.drop2 ? {drops:{...(l.drop1 ? {start:l.drop1} : {}), ...(l.drop2 ? {end:l.drop2} : {})}} : {}), ...(l.pinned ? {pinned:true} : {})}));
+    ...(l.drop1 || l.drop2 ? {drops:{...(l.drop1 ? {start:l.drop1} : {}), ...(l.drop2 ? {end:l.drop2} : {})}} : {}), ...(l.pinned ? {pinned:true} : {}), ...(l.dlk ? {dim_locks:l.dlk} : {})}));
   data.cable_ladder_levels = ladLvls().map(v => ({id:v.id, name:v.name, underside:v.el, ...(v === activeLvl() ? {active:true} : {})}));
   if (S.ladShowAll) data.cable_ladder_show_all = true;
   // horizontal bends at corners; run ends above are the corner points (the runs are trimmed back to the bend in the model)
@@ -1148,7 +1148,7 @@ function importData(data) {
     const el = c.elevation != null && Number.isFinite(+c.elevation) ? +c.elevation : lv.el;
     S.ladders.push({id:nextId++, type:'ladder', number:c.number || '', kind:c.kind === 'tray' ? 'tray' : 'ladder', x1:+c.x1 || 0, y1:+c.y1 || 0, x2:+c.x2 || 0, y2:+c.y2 || 0,
       width:+c.width > 0 ? +c.width : D.ladW, elevation:el, rail:+c.rail_height > 0 ? +c.rail_height : D.ladRail, lvl:lv.id, ...(Math.abs(el - lv.el) > 0.5 ? {elOwn:true} : {}),
-      ...(c.drops && c.drops.start ? {drop1:String(c.drops.start)} : {}), ...(c.drops && c.drops.end ? {drop2:String(c.drops.end)} : {}), ...(c.pinned ? {pinned:true} : {})});
+      ...(c.drops && c.drops.start ? {drop1:String(c.drops.start)} : {}), ...(c.drops && c.drops.end ? {drop2:String(c.drops.end)} : {}), ...(c.pinned ? {pinned:true} : {}), ...(c.dim_locks && typeof c.dim_locks === 'object' ? {dlk:c.dim_locks} : {})});
   }
   ladSync();
   for (const o of data.objects) {
@@ -1597,7 +1597,7 @@ function renderPlan() {
   if (gaLike()) out.push(pinMarks(px, onLad));
   if (sel && sel.type === 'ladder' && S.selSet.size === 1 && onLad) {
     const hz = Math.abs(sel.y2 - sel.y1) < Math.abs(sel.x2 - sel.x1), vt = Math.abs(sel.x2 - sel.x1) < 1;
-    if (hz || vt) out.push(gapDims(ladRect(sel), S.ladders.filter(o => o !== sel).map(ladRect), hz ? 'v' : 'h', 'lad-', fs, (dx, dy) => ladShift(sel, dx, dy)));
+    if (hz || vt) out.push(gapDims(ladRect(sel), S.ladders.filter(o => o !== sel).map(ladRect), hz ? 'v' : 'h', 'lad-', fs, (dx, dy) => ladShift(sel, dx, dy), sel));
   }
 
   svg.innerHTML = out.join('');
@@ -1778,7 +1778,10 @@ function doorsText(it) {
 let DIMS = {};
 /* ---------- dimension locks: a padlock on every dimension of the selected element. Locked = the element is held where it is on that axis
    (drag, nudge, typed position and typed distance all leave it), so the distance cannot change. Stored on the element as dlk. ---------- */
-const dimFrozen = (it, ax) => it.type === 'partition' ? {x1:it.x1, y1:it.y1, x2:it.x2, y2:it.y2} : it.type === 'wall_equipment' ? {s:it.s} : ax === 'x' ? {cx:it.cx} : {cy:it.cy};
+const dimFrozen = (it, ax, key) => it.type === 'partition' ? {x1:it.x1, y1:it.y1, x2:it.x2, y2:it.y2} : it.type === 'ladder' ? (ax === 'x' ? {x1:it.x1, x2:it.x2} : {y1:it.y1, y2:it.y2})
+  : it.type === 'wall_equipment' ? {s:it.s} : key === 'hv-off' ? {off:it.off} : (it.lib !== undefined && it.wall !== undefined && it.s !== undefined) ? {wall:it.wall, s:it.s, side:it.side}
+  : it.cx !== undefined ? (ax === 'x' ? {cx:it.cx} : {cy:it.cy}) : ax === 'x' ? {x:it.x} : {y:it.y};
+const dimOwner = id => byId(+id) || S.light.items.find(q => String(q.id) === id) || S.hvac.items.find(q => String(q.id) === id);
 const dimLocked = (it, key) => !!(it.dlk && it.dlk[key]);
 function dimLockIcon(it, key, ax, fs, w) {
   const lk = dimLocked(it, key), s = fs * 0.78, c = lk ? 'var(--accent)' : 'var(--muted)', ww = s * 0.9, h = s * 0.72;
@@ -1788,13 +1791,13 @@ function dimLockIcon(it, key, ax, fs, w) {
     <rect x="${-ww / 2}" y="${-h * 0.12}" width="${ww}" height="${h * 0.72}" rx="${s * 0.12}" fill="${lk ? c : 'var(--plan-bg)'}" stroke="${c}" stroke-width="1.4" vector-effect="non-scaling-stroke"/></g>`;
 }
 function dimLockToggle(spec) {
-  const [id, key, ax] = spec.split('|'), it = byId(+id); if (!it) return;
+  const [id, key, ax] = spec.split('|'), it = dimOwner(id); if (!it) return;
   if (dimLocked(it, key)) { delete it.dlk[key]; if (!Object.keys(it.dlk).length) delete it.dlk; }
-  else { it.dlk = it.dlk || {}; it.dlk[key] = {ax, f:dimFrozen(it, ax)}; }
+  else { it.dlk = it.dlk || {}; it.dlk[key] = {ax, f:dimFrozen(it, ax, key)}; }
 }
 // held elements are put back before every draw, so no way of moving them (drag, arrows, typing, resize) changes a locked distance
 function enforceDimLocks() {
-  for (const it of [...S.items, ...S.fpens, ...S.walls]) if (it.dlk) for (const r of Object.values(it.dlk)) if (r && r.f) Object.assign(it, r.f);
+  for (const it of [...S.items, ...S.fpens, ...S.walls, ...S.ladders, ...S.light.items, ...S.hvac.items]) if (it.dlk) for (const r of Object.values(it.dlk)) if (r && r.f) Object.assign(it, r.f);
 }
 function clearanceDims(it, fs) {
   const L = S.room.length/2, W = S.room.width/2, [x1, y1, x2, y2] = bbox(it), [cx, cy] = center(it), o = [];
@@ -6755,7 +6758,7 @@ function renderSheetBody(out, fs, px) {
     DIMS = {};
     const sf = shSelected().length === 1 && Lt.items.find(f => f.id === S.shSel);
     if (sf) out.push(gapDims(lightRect(sf), Lt.items.filter(f => f !== sf).map(lightRect), 'hv', 'lt-', fs, (dx, dy) => {
-      sf.x = clamp(sf.x + dx, -S.room.length / 2, S.room.length / 2); sf.y = clamp(sf.y + dy, -S.room.width / 2, S.room.width / 2); }));
+      sf.x = clamp(sf.x + dx, -S.room.length / 2, S.room.length / 2); sf.y = clamp(sf.y + dy, -S.room.width / 2, S.room.width / 2); }, sf));
   } else if (sh === 'svc' || sh === 'sign') { renderSvc(out, fs, px);
   } else if (sh === 'hvac') {
     ghostGA(out, fs, true, .22);
@@ -6790,11 +6793,11 @@ function hvDims(u, fs, px) {
   const tl = outside ? -T - u.d - fs * 1.6 : base + u.d + fs * 1.6, rot = !horizWall(u.wall);
   const ln = (p, q) => `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="var(--sel)" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   const label = (key, m, val, vert, apply) => {
-    DIMS[key] = {value:Math.round(val), apply};
+    DIMS[key] = {value:Math.round(val), apply, locked:dimLocked(u, key)};
     const w = fs * (fmt(val).length * 0.62 + 1.2), h = fs * 1.5;
     return `<g class="dim" data-dim="${key}" transform="translate(${m[0]} ${m[1]})${vert ? ' rotate(-90)' : ''}"><title>Click to edit this distance</title>
       <rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="${h/3}" fill="var(--plan-bg)" fill-opacity=".9" stroke="var(--sel)" stroke-width="1" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
-      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text></g>`;
+      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${dimLockIcon(u, key, vert ? 'y' : 'x', fs, w)}</g>`;
   };
   // neighbours along the wall: other units on the same wall and face; inside, also internal walls crossing this wall
   const near = S.hvac.items.filter(o2 => o2 !== u && o2.wall === u.wall && Math.sign(o2.side || 1) === Math.sign(u.side || 1)).map(o2 => [o2.s - o2.w / 2, o2.s + o2.w / 2]);
@@ -6818,17 +6821,17 @@ function hvDims(u, fs, px) {
 // Clickable gaps from a rectangle to the nearest obstacle on each side (other rects that overlap across that
 // direction, internal walls) or else the inside face of the building; dirs: 'h' left/right, 'v' up/down.
 // apply(dx, dy) moves the element; typing a value moves it so the gap becomes that value.
-function gapDims(r, others, dirs, keyp, fs, apply) {
+function gapDims(r, others, dirs, keyp, fs, apply, owner) {
   const L = S.room.length / 2, W = S.room.width / 2, o = [], [x1, y1, x2, y2] = r, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
   const walls = S.walls.map(w => { const t = (w.thickness || S.defaults.wallT) / 2; return [Math.min(w.x1, w.x2) - t, Math.min(w.y1, w.y2) - t, Math.max(w.x1, w.x2) + t, Math.max(w.y1, w.y2) + t]; });
   const obs = [...others, ...walls];
   const ln = (a, b, c, d) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="var(--sel)" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   const label = (key, x, y, val, rot, mv) => {
-    DIMS[key] = {value:Math.round(val), apply:v => { const [dx, dy] = mv(v); apply(dx, dy); }};
+    DIMS[key] = {value:Math.round(val), apply:v => { const [dx, dy] = mv(v); apply(dx, dy); }, locked:!!owner && dimLocked(owner, key)};
     const w = fs * (fmt(val).length * 0.62 + 1.2), h = fs * 1.5;
     return `<g class="dim" data-dim="${key}" transform="translate(${x} ${y})${rot ? ' rotate(-90)' : ''}"><title>Click to edit this distance</title>
       <rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="${h/3}" fill="var(--plan-bg)" fill-opacity=".9" stroke="var(--sel)" stroke-width="1" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
-      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text></g>`;
+      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${owner ? dimLockIcon(owner, key, rot ? 'y' : 'x', fs, w) : ''}</g>`;
   };
   const ovY = q => q[1] < y2 - 1 && q[3] > y1 + 1, ovX = q => q[0] < x2 - 1 && q[2] > x1 + 1;
   if (dirs.includes('h')) {
@@ -7355,7 +7358,7 @@ exportData = function () {
   d.support_columns = {settings:cs, columns:colSorted().map(c => ({number:colNo(c), x:r1(c.x), y:r1(c.y), size:cs.size}))};
   const {items:li, ...ls} = S.light;
   const LRes = li.length ? lightCalc() : null;
-  d.lighting = {results:LRes ? LRes.rooms.map(q => ({room:q.r.n, room_name:roomNameOf(q.r) || null, area_m2:r1(q.A), fittings:q.n, em_lux:r1(q.Em), emin_lux:r1(q.Emin), emax_lux:r1(q.Emax), uniformity:Math.round(q.Uo * 100) / 100, w_per_m2:r1(q.lpd), emergency_min_lux:Math.round(q.emMin * 100) / 100})) : [], settings:ls, fittings:li.map(f => ({number:lightNo(f), kind:f.kind, x:r1(f.x), y:r1(f.y), rotation_deg:f.rot || 0, mount_height:ltZ(f), ...(f.o && Object.keys(f.o).length ? {override:{...f.o}} : {})}))};
+  d.lighting = {results:LRes ? LRes.rooms.map(q => ({room:q.r.n, room_name:roomNameOf(q.r) || null, area_m2:r1(q.A), fittings:q.n, em_lux:r1(q.Em), emin_lux:r1(q.Emin), emax_lux:r1(q.Emax), uniformity:Math.round(q.Uo * 100) / 100, w_per_m2:r1(q.lpd), emergency_min_lux:Math.round(q.emMin * 100) / 100})) : [], settings:ls, fittings:li.map(f => ({number:lightNo(f), kind:f.kind, x:r1(f.x), y:r1(f.y), rotation_deg:f.rot || 0, mount_height:ltZ(f), ...(f.o && Object.keys(f.o).length ? {override:{...f.o}} : {}), ...(f.dlk ? {dim_locks:f.dlk} : {})}))};
   const {items:hi, ...hs} = S.hvac;
   const {items:vi, ...vs} = S.svc;
   d.services = {settings:vs, devices:vi.map(v => { const k = svcK(v); return {number:svcNo(v), system:v.sys, kind:v.kind, name:k.name, mount:k.mount, x:r1(v.x), y:r1(v.y), wall:k.mount === 'wall' ? v.wall : null, face:k.mount === 'wall' ? (svcOutside(v) ? 'outside' : 'inside') : null, height:k.mount === 'wall' ? v.h : null,
@@ -7363,7 +7366,7 @@ exportData = function () {
       facing:dirWord(signOut(v)), along:r1(v.s), height:v.h, label_dx:Math.round(v.lx || 0), label_dy:Math.round(v.ly || 0)}) : {})}; })};
   const {pending:_p, ...hs2} = hs;
   d.hvac = {settings:hs2, units:hi.map(u => { const r = hvRect(u); return {number:hvNo(u), system:u.sys || null, category:hvCat(u), library_id:u.lib || null, make:u.make || null, model:u.model || null, description:hvDesc(u), desc:u.desc || '',
-    wall:u.wall, face:u.side < 0 ? 'outside' : 'inside', center_x:r1((r[0] + r[2]) / 2), center_y:r1((r[1] + r[3]) / 2), capacity_kw:+u.kw || 0, heating_kw:+u.heat || 0, width:u.w, depth:u.d, height:u.h, underside:u.under, mass_kg:+u.kg || null, hand:u.hand || null, ...(u.mount ? {mount:u.mount} : {})}; })};
+    wall:u.wall, face:u.side < 0 ? 'outside' : 'inside', center_x:r1((r[0] + r[2]) / 2), center_y:r1((r[1] + r[3]) / 2), capacity_kw:+u.kw || 0, heating_kw:+u.heat || 0, width:u.w, depth:u.d, height:u.h, underside:u.under, mass_kg:+u.kg || null, hand:u.hand || null, ...(u.mount ? {mount:u.mount} : {}), ...(u.dlk ? {dim_locks:u.dlk} : {})}; })};
   return d;
 };
 const _importData = importData;
@@ -7381,7 +7384,7 @@ importData = function (data) {
   if (data.portals) pick(S.pf, data.portals.settings); else pfAuto();   // a layout saved before the Portal tab gets portal frames at an even spacing
   bfSyncSections();
   if (data.support_columns) { pick(S.cols, data.support_columns.settings); S.cols.items = (data.support_columns.columns || []).map(c => ({id:shNew('C'), x:+c.x || 0, y:+c.y || 0})); }
-  if (data.lighting) { pick(S.light, data.lighting.settings); S.light.items = (data.lighting.fittings || []).map(f => ({id:shNew('L'), kind:['light', 'emerg', 'exit'].includes(f.kind) ? f.kind : 'light', x:+f.x || 0, y:+f.y || 0, rot:+f.rotation_deg === 90 ? 90 : 0, ...(f.override && typeof f.override === 'object' && Object.keys(f.override).length ? {o:{...f.override}} : {})})); }
+  if (data.lighting) { pick(S.light, data.lighting.settings); S.light.items = (data.lighting.fittings || []).map(f => ({id:shNew('L'), kind:['light', 'emerg', 'exit'].includes(f.kind) ? f.kind : 'light', x:+f.x || 0, y:+f.y || 0, rot:+f.rotation_deg === 90 ? 90 : 0, ...(f.override && typeof f.override === 'object' && Object.keys(f.override).length ? {o:{...f.override}} : {}), ...(f.dim_locks && typeof f.dim_locks === 'object' ? {dlk:f.dim_locks} : {})})); }
   S.svc.items = [];
   if (data.services) {
     pick(S.svc, data.services.settings); if (!Array.isArray(S.svc.custom)) S.svc.custom = []; signRegister();
@@ -7397,7 +7400,7 @@ importData = function (data) {
         kw:+u.capacity_kw || e?.cool || 0, heat:+u.heating_kw || e?.heat || 0, w:+u.width || e?.w || 1000, d:+u.depth || e?.d || 250, h:+u.height || e?.h || 300, under:u.underside != null ? +u.underside : e ? hvFromLib(e, '').under : 2200, kg:+u.mass_kg || e?.kg || 0, hand:u.hand || '',
         wall:BWALLS.includes(u.wall) ? u.wall : nearestWall(+u.center_x || 0, +u.center_y || 0), side:u.face === 'outside' ? -1 : 1, ...(['ceiling', 'wall'].includes(u.mount) ? {mount:u.mount} : {})};
       const f = wallFrame(o.wall), half = Math.max(0, f.half - o.w / 2); o.s = clamp(sOf(f, +u.center_x || 0, +u.center_y || 0), -half, half);
-      if (hvCeil(o)) { o.off = ((+u.center_x || 0) - f.o[0]) * f.n[0] + ((+u.center_y || 0) - f.o[1]) * f.n[1] - o.d / 2; hvClampOff(o); } return o; });
+      if (hvCeil(o)) { o.off = ((+u.center_x || 0) - f.o[0]) * f.n[0] + ((+u.center_y || 0) - f.o[1]) * f.n[1] - o.d / 2; hvClampOff(o); } if (u.dim_locks && typeof u.dim_locks === 'object') o.dlk = u.dim_locks; return o; });
   }
 };
 const _commit = commit;
