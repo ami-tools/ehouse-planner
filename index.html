@@ -4420,7 +4420,10 @@ $('updateRoom').addEventListener('click', () => {
   const Hc = parseFloat($('roomH').value); if (Hc >= 1500) S.light.ceilH = Hc;
   if (!(L >= 1000 && W >= 1000)) { syncInputs(); return; }
   const Fv = parseFloat($('roomFfl').value);
+  const oldFfl = S.room.ffl ?? 418;
   S.room = {length:L, width:W, wallT:T, ffl:Fv >= 0 ? Fv : (S.room.ffl ?? 418)};
+  // the stairs and landings at floor level follow the floor height (a landing set to another height keeps it)
+  if (S.room.ffl !== oldFfl) { if (S.st.drop === oldFfl) S.st.drop = S.room.ffl; for (const q of S.st.items) { stOwn(q); if (+q.o.drop === oldFfl) q.o.drop = S.room.ffl; } }
   enforceDimLocks();   // locked distances follow the new walls first
   const seen = new Set();   // equipment locked together is kept inside the room as one piece, so it cannot be pulled apart or overlap
   for (const it of S.items) { if (it.type === 'block') { if (seen.has(it)) continue; const g = lockGroup([lockOwner(it)]).filter(q => q.type === 'block'); if (g.length > 1) { g.forEach(q => seen.add(q)); moveRigid(g, 0, 0); } else placeFloor(it, it.cx, it.cy, true); } else reclampWall(it); }
