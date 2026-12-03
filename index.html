@@ -5235,6 +5235,7 @@ function stOwn(it) {
   const P = S.st, d = stDoor(it), o = it.o = it.o || {};
   const def = {drop:P.drop, riserMax:P.riserMax, going:P.going, width:P.width, landingD:P.landingD, full:!!P.full, rail:!!P.rail};
   for (const k of Object.keys(def)) if (o[k] === undefined) o[k] = def[k];
+  o.drop = P.drop = S.room.ffl ?? 418;   // the floor height is the building's FFL
   if (o.landingW === undefined) o.landingW = d ? Math.max(P.minLandingW, (+d.length || 900) + 2 * P.landingExtra) : P.minLandingW;
   return o;
 }
@@ -7226,7 +7227,7 @@ function renderSheetPanel() {
       h.push(`<div class="grp"><h2>Selected ${stNo(it)} · landing</h2>
         <label class="chk"><input type="checkbox" data-act="stStair" ${g.noStair ? '' : 'checked'}> Stair down to the ground (untick for a landing only)</label>
         <label class="chk"><input type="checkbox" data-act="stRailSel" ${o.rail ? 'checked' : ''}> Handrails</label>
-        <div class="row2">${sfld('X (centre)', 'stsel.x', it.x, S.grid)}${sfld('Y (centre)', 'stsel.y', it.y, S.grid)}${sfld('Width', 'stsel.landingW', g.Wl, 50)}${sfld('Depth', 'stsel.landingD', g.D, 50)}${sfld('Height above ground', 'stsel.drop', o.drop, 10)}
+        <div class="row2">${sfld('X (centre)', 'stsel.x', it.x, S.grid)}${sfld('Y (centre)', 'stsel.y', it.y, S.grid)}${sfld('Width', 'stsel.landingW', g.Wl, 50)}${sfld('Depth', 'stsel.landingD', g.D, 50)}
         <label class="f"><span>Turned (R)</span><select data-set="stsel.rot">${[[0, 'Stair side up'], [90, 'Stair side right'], [180, 'Stair side down'], [270, 'Stair side left']].map(([v, t]) => `<option value="${v}" ${(it.rot || 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="f"><span>Stair direction</span><select data-set="stsel.dir"><option value="out" ${it.dir === 'out' || !it.dir ? 'selected' : ''}>Straight out</option><option value="left" ${it.dir === 'left' ? 'selected' : ''}>Along the landing, left</option><option value="right" ${it.dir === 'right' ? 'selected' : ''}>Along the landing, right</option></select></label>
         ${sfld('Max riser', 'stsel.riserMax', o.riserMax, 5)}${sfld('Going', 'stsel.going', g.going || o.going, 5)}${sfld('Stair width', 'stsel.width', o.width, 50)}</div>
@@ -7238,7 +7239,7 @@ function renderSheetPanel() {
         <label class="chk"><input type="checkbox" data-act="stFullSel" ${o.full ? 'checked' : ''}> Landing across the full building width</label>
         <label class="chk"><input type="checkbox" data-act="stRailSel" ${o.rail ? 'checked' : ''}> Handrails</label>
         <div class="row2"><label class="f"><span>Direction</span><select data-set="stsel.dir"><option value="out" ${it.dir === 'out' || !it.dir ? 'selected' : ''}>Straight out</option><option value="left" ${it.dir === 'left' ? 'selected' : ''}>Along the wall, left</option><option value="right" ${it.dir === 'right' ? 'selected' : ''}>Along the wall, right</option></select></label>
-        ${sfld('Floor height above ground', 'stsel.drop', o.drop, 10)}${sfld('Max riser', 'stsel.riserMax', o.riserMax, 5)}${sfld('Going', 'stsel.going', g.going, 5)}${sfld('Stair width', 'stsel.width', g.Ws, 50)}${sfld('Landing depth', 'stsel.landingD', g.D, 50)}${g.full ? '' : sfld('Landing width', 'stsel.landingW', g.Wl, 50)}</div>
+        ${sfld('Max riser', 'stsel.riserMax', o.riserMax, 5)}${sfld('Going', 'stsel.going', g.going, 5)}${sfld('Stair width', 'stsel.width', g.Ws, 50)}${sfld('Landing depth', 'stsel.landingD', g.D, 50)}${g.full ? '' : sfld('Landing width', 'stsel.landingW', g.Wl, 50)}</div>
         <p class="note">${g.noStair ? 'Landing only: no stair.' : g.risers ? `${g.risers} risers of ${fmt(g.riser)} mm, ${g.treads} treads of ${fmt(g.going)} mm, run ${fmt(g.run)} mm.` : 'No stair needed: the floor is at ground level.'} These values belong to this stair and landing only.</p>
         <div class="btns"><button data-act="stReset">Reset to the defaults</button><button data-act="stDel">Remove</button></div></div>`); }
     h.push(`<details class="imp"><summary>Defaults for new stairs and landings</summary><div class="grp"><div class="row2">${sfld('Floor height above ground', 'st.drop', P.drop, 10)}${sfld('Max riser', 'st.riserMax', P.riserMax, 5)}${sfld('Going (tread)', 'st.going', P.going, 5)}${sfld('Stair width', 'st.width', P.width, 50)}${sfld('Landing depth', 'st.landingD', P.landingD, 50)}${sfld('Landing margin each side of door', 'st.landingExtra', P.landingExtra, 25)}${sfld('Min landing width', 'st.minLandingW', P.minLandingW, 50)}</div>
