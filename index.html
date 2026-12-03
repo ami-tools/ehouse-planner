@@ -85,7 +85,7 @@ input.room-edit{font-family:inherit;width:min(260px,60vw);text-align:center}
 .sizebox label{font-size:11px;font-weight:500;color:var(--muted);letter-spacing:.04em}
 .sizebox input[type=number]{width:74px;border:0;background:transparent;padding:4px 6px}
 #roomT{width:58px!important}
-#roomH{width:66px!important}
+#roomH,#roomFfl{width:66px!important}
 .sizebox .unit{font-size:11px;color:var(--muted);padding:0 6px 0 2px}
 .legend{display:flex;gap:12px;font-size:12px;color:var(--muted)}
 @media (max-width:1250px){.legend{display:none}}
@@ -350,6 +350,7 @@ dialog.qdlg::backdrop{background:rgba(5,15,16,.55)}
         <label for="roomW">W</label><input id="roomW" type="number" min="1000" max="50000" step="500">
         <label for="roomT" title="Building wall thickness, outside the internal size">T</label><input id="roomT" type="number" min="0" max="1000" step="10">
         <label for="roomH" title="Ceiling height above the floor: sets the lighting ceiling height and the ceiling mounted fitting height">H</label><input id="roomH" type="number" min="1500" max="10000" step="50">
+        <label for="roomFfl" title="Building height: ground level to finished floor level (the floor sits this far above the ground)">FFL</label><input id="roomFfl" type="number" min="0" max="3000" step="10">
         <span class="unit">mm</span>
         <button id="updateRoom" class="primary">Resize</button>
       </div>
@@ -357,6 +358,7 @@ dialog.qdlg::backdrop{background:rgba(5,15,16,.55)}
     <div class="bgrp" title="Change the selected elements (or right-click one on the plan)">
       <div class="editbox" role="group" aria-label="Modify the selection">
         <span class="glabel">Modify</span>
+        <button id="undoBtn" class="ghost" title="Undo the last change (Ctrl+Z)" disabled>↶ Undo</button>
         <button id="rotBtn" class="ghost" title="Rotate the selection (R)">⟳ Rotate</button>
         <button id="pinBtn" class="ghost" title="Pin the selection so it can't be moved (click again to unpin)">📌 Pin</button>
         <button id="grpBtn" class="ghost" title="Group the selected floor equipment (a switchboard line-up or any set): locked together, kept in order by auto-arrange, one entry in the equipment schedule">⊞ Group</button>
@@ -1054,7 +1056,7 @@ function rotate(it) {
 function exportData() {
   const T = wallT();
   const data = {room:{length:S.room.length + 2*T, width:S.room.width + 2*T, origin:'center', size_basis:'external',
-    wall_thickness:T, internal_length:S.room.length, internal_width:S.room.width,
+    wall_thickness:T, internal_length:S.room.length, internal_width:S.room.width, ground_to_ffl:S.room.ffl ?? 418,
     note:'length/width are the external building size; walls of wall_thickness sit inside it, leaving internal_length x internal_width. All object center_x/center_y are relative to building center (0,0), Z=0.'}, objects:[]};
   for (const it of S.items) {
     const [cx, cy] = center(it);
@@ -1120,7 +1122,7 @@ function importData(data) {
   const inner = data.room.size_basis === 'external' ? 2 * T : 0;   // older files gave the internal size
   const L = +data.room.length - inner, W = +data.room.width - inner;
   if (!(L > 0 && W > 0)) throw new Error('Room length and width must be positive numbers, larger than twice the wall thickness.');
-  S.room = {length:L, width:W, wallT:T};
+  S.room = {length:L, width:W, wallT:T, ffl:Number.isFinite(+data.room.ground_to_ffl) && +data.room.ground_to_ffl >= 0 ? +data.room.ground_to_ffl : 418};
   S.items = []; S.walls = []; S.ladders = []; S.fpens = []; setSel([]); nextId = 1; S.eqGroups = {}; egEdit = null;
   S.roomNames = (Array.isArray(data.rooms) ? data.rooms : []).filter(q => q && q.name && Number.isFinite(+q.label_x) && Number.isFinite(+q.label_y)).map(q => ({x:+q.label_x, y:+q.label_y, name:String(q.name).slice(0, 60)}));
   const wallIds = {}, lockPending = [];   // exported internal wall id -> new id (doors refer to them); locks by number
@@ -3827,8 +3829,30 @@ function layoutSyncSoon(payload) {
   }, 4000);
 }
 
+/* ---------- undo: one step per user action (a drag, a typed value, a button), the whole layout as saved ---------- */
+const undoSnap = () => { try { return JSON.stringify({data:exportData(), defaults:S.defaults, grid:S.grid, rules:S.rules, library:S.library}); } catch (e) { return null; } };
+let undoCur = null, undoBase = null, undoUsed = true, undoing = false; const undoStk = [];
+const undoGesture = () => { if (!undoing) { undoBase = undoSnap(); undoUsed = false; } };
+for (const ev of ['pointerdown', 'keydown', 'focusin']) document.addEventListener(ev, undoGesture, true);
+function undoTrack() {
+  if (undoing) return;
+  const now = undoSnap(); if (now === null) return;
+  if (undoCur !== null && now !== undoCur && !undoUsed) { undoStk.push(undoBase !== null ? undoBase : undoCur); if (undoStk.length > 60) undoStk.shift(); undoUsed = undoBase !== null; }
+  undoCur = now; const b = $('undoBtn'); if (b) b.disabled = !undoStk.length;
+}
+function undoLast() {
+  if (!undoStk.length) return;
+  const p = JSON.parse(undoStk.pop()); undoing = true;
+  try {
+    importData(p.data); Object.assign(S.defaults, p.defaults || {}); if (p.grid) S.grid = p.grid; Object.assign(S.rules, p.rules || {}); if (Array.isArray(p.library)) S.library = p.library;
+    syncInputs(); syncRules(); renderLib(); commit();
+  } finally { undoing = false; }
+  undoCur = undoSnap(); undoBase = null; undoUsed = true; $('undoBtn').disabled = !undoStk.length;
+}
+$('undoBtn').addEventListener('click', undoLast);
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !(e.target && e.target.isContentEditable)) { e.preventDefault(); undoLast(); } });
 function commit(keepProps) {
-  renderPlan(); renderSchedule(); renderExport(); renderCheck(); save();
+  renderPlan(); renderSchedule(); renderExport(); renderCheck(); save(); undoTrack();
   { const sd = $('schDlg'); if (sd && sd.open && !sd.contains(document.activeElement)) schRender(); }
   if (keepProps) refreshPosFields(); else renderProps();
 }
@@ -4305,7 +4329,7 @@ document.querySelector('.tabs').addEventListener('click', e => { const b = e.tar
 document.addEventListener('pointerdown', e => { const p = $('defaultsPop'); if (p.open && !p.contains(e.target)) p.open = false; });
 
 function syncInputs() {
-  $('roomL').value = S.room.length + 2 * wallT(); $('roomW').value = S.room.width + 2 * wallT(); $('roomT').value = wallT(); $('roomH').value = (S.light && S.light.ceilH) || 3000;
+  $('roomL').value = S.room.length + 2 * wallT(); $('roomW').value = S.room.width + 2 * wallT(); $('roomT').value = wallT(); $('roomH').value = (S.light && S.light.ceilH) || 3000; $('roomFfl').value = S.room.ffl ?? 418;
   $('defExtWallT').value = S.defaults.extWallT; $('defWallT').value = S.defaults.wallT;
   $('defEqW').value = S.defaults.eqW; $('defEqD').value = S.defaults.eqD; $('defDoorW').value = S.defaults.doorW;
   $('defWeqW').value = S.defaults.weqW; $('defWeqD').value = S.defaults.weqD; $('defWeqH').value = S.defaults.weqH; $('defWeqOff').value = S.defaults.weqOff;
@@ -4318,7 +4342,8 @@ $('updateRoom').addEventListener('click', () => {
   const L = parseFloat($('roomL').value) - 2 * T, W = parseFloat($('roomW').value) - 2 * T;
   const Hc = parseFloat($('roomH').value); if (Hc >= 1500) S.light.ceilH = Hc;
   if (!(L >= 1000 && W >= 1000)) { syncInputs(); return; }
-  S.room = {length:L, width:W, wallT:T};
+  const Fv = parseFloat($('roomFfl').value);
+  S.room = {length:L, width:W, wallT:T, ffl:Fv >= 0 ? Fv : (S.room.ffl ?? 418)};
   for (const it of S.items) { if (it.type === 'block') placeFloor(it, it.cx, it.cy, true); else reclampWall(it); }
   for (const q of S.fpens) placeFpen(q, q.cx, q.cy, true);
   for (const w of [...S.walls, ...S.ladders]) { w.x1 = clamp(w.x1, -L/2, L/2); w.x2 = clamp(w.x2, -L/2, L/2); w.y1 = clamp(w.y1, -W/2, W/2); w.y2 = clamp(w.y2, -W/2, W/2); }
