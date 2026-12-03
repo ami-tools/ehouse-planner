@@ -4418,7 +4418,9 @@ $('updateRoom').addEventListener('click', () => {
   if (!(L >= 1000 && W >= 1000)) { syncInputs(); return; }
   const Fv = parseFloat($('roomFfl').value);
   S.room = {length:L, width:W, wallT:T, ffl:Fv >= 0 ? Fv : (S.room.ffl ?? 418)};
-  for (const it of S.items) { if (it.type === 'block') placeFloor(it, it.cx, it.cy, true); else reclampWall(it); }
+  enforceDimLocks();   // locked distances follow the new walls first
+  const seen = new Set();   // equipment locked together is kept inside the room as one piece, so it cannot be pulled apart or overlap
+  for (const it of S.items) { if (it.type === 'block') { if (seen.has(it)) continue; const g = lockGroup([lockOwner(it)]).filter(q => q.type === 'block'); if (g.length > 1) { g.forEach(q => seen.add(q)); moveRigid(g, 0, 0); } else placeFloor(it, it.cx, it.cy, true); } else reclampWall(it); }
   for (const q of S.fpens) placeFpen(q, q.cx, q.cy, true);
   for (const w of [...S.walls, ...S.ladders]) { w.x1 = clamp(w.x1, -L/2, L/2); w.x2 = clamp(w.x2, -L/2, L/2); w.y1 = clamp(w.y1, -W/2, W/2); w.y2 = clamp(w.y2, -W/2, W/2); }
   sheetClamp(); commit();
