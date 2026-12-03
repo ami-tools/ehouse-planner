@@ -1778,36 +1778,79 @@ function doorsText(it) {
 let DIMS = {};
 /* ---------- dimension locks: a padlock on every dimension of the selected element. Locked = the element is held where it is on that axis
    (drag, nudge, typed position and typed distance all leave it), so the distance cannot change. Stored on the element as dlk. ---------- */
+// A locked dimension keeps its distance, to a wall or to the neighbour it is measured from. It is not a pin: the element follows that wall or neighbour
+// (a building resize, an internal wall moved) so the distance stays. refs: 'wall' building wall, 'item:id' / 'host:id' / 'part:id' a neighbour, 'abs' no known neighbour (held in place).
 const dimFrozen = (it, ax, key) => it.type === 'partition' ? {x1:it.x1, y1:it.y1, x2:it.x2, y2:it.y2} : it.type === 'ladder' ? (ax === 'x' ? {x1:it.x1, x2:it.x2} : {y1:it.y1, y2:it.y2})
-  : it.type === 'wall_equipment' ? {s:it.s} : key === 'hv-off' ? {off:it.off} : (it.lib !== undefined && it.wall !== undefined && it.s !== undefined) ? {wall:it.wall, s:it.s, side:it.side}
+  : (it.type === 'wall_equipment' || it.type === 'door') ? {s:it.s} : key === 'hv-off' ? {off:it.off} : (it.lib !== undefined && it.wall !== undefined && it.s !== undefined) ? {wall:it.wall, s:it.s, side:it.side}
   : it.cx !== undefined ? (ax === 'x' ? {cx:it.cx} : {cy:it.cy}) : ax === 'x' ? {x:it.x} : {y:it.y};
 const dimOwner = id => byId(+id) || S.light.items.find(q => String(q.id) === id) || S.hvac.items.find(q => String(q.id) === id);
 const dimLocked = (it, key) => !!(it.dlk && it.dlk[key]);
-function dimLockIcon(it, key, ax, fs, w) {
+const dimSide = key => key.replace(/^(lad-|lt-|hv-)/, '');
+const dimRect = it => it.type === 'ladder' ? ladRect(it) : S.light.items.includes(it) ? lightRect(it) : bbox(it);
+function dimShift(it, dx, dy) {
+  if (it.type === 'ladder') { it.x1 += dx; it.x2 += dx; it.y1 += dy; it.y2 += dy; } else if (it.cx !== undefined) { it.cx += dx; it.cy += dy; } else { it.x += dx; it.y += dy; }
+}
+function dimStop(r) {   // the neighbour now: [x1, y1, x2, y2], or the building face
+  const L = S.room.length / 2, W = S.room.width / 2, i = r.ref.indexOf(':'), k = i < 0 ? r.ref : r.ref.slice(0, i), id = i < 0 ? null : +r.ref.slice(i + 1);
+  if (k === 'wall') return [-L, -W, L, W];
+  if (k === 'part') { const w = S.walls.find(q => q.id === id); if (!w) return null; const h = (w.thickness || S.defaults.wallT) / 2; return [Math.min(w.x1, w.x2) - h, Math.min(w.y1, w.y2) - h, Math.max(w.x1, w.x2) + h, Math.max(w.y1, w.y2) + h]; }
+  const q = byId(id); return q ? bbox(q) : null;
+}
+function dimStopEdge(r, side) {   // the edge the distance is measured from (a host is measured from its own edge, a neighbour from the edge facing the element)
+  const b = dimStop(r); if (!b) return null;
+  if (r.ref === 'wall' || r.ref.startsWith('host')) return ({h:b[0], h2:b[2], v:b[1], v2:b[3]})[side];
+  return ({h:b[2], h2:b[0], v:b[3], v2:b[1]})[side];
+}
+function dimLockToggle(spec) {
+  const [id, key, ax, ref] = spec.split('|'), it = dimOwner(id); if (!it) return;
+  if (dimLocked(it, key)) { delete it.dlk[key]; if (!Object.keys(it.dlk).length) delete it.dlk; return; }
+  const side = dimSide(key), val = DIMS[key] ? DIMS[key].value : 0; let rec;
+  if (it.type === 'partition') rec = {ax, ref:ref || 'wall', side, gap:val};
+  else if (side === 'a' || side === 'a2' || key === 'hv-off') rec = ref === 'wall' && key !== 'hv-off' ? {ax, ref:'wall', side, gap:val} : {ax, ref:'abs', f:dimFrozen(it, ax, key)};
+  else { const re = dimRect(it), edge = ({h:re[0], h2:re[2], v:re[1], v2:re[3]})[side], r0 = {ref:ref || 'abs'}, se = r0.ref === 'abs' ? null : dimStopEdge(r0, side);
+    rec = se == null ? {ax, ref:'abs', side, gap:val, edge} : {ax, ref:r0.ref, side, gap:Math.round(Math.abs(side === 'h' || side === 'v' ? edge - se : se - edge) * 10) / 10}; }
+  it.dlk = it.dlk || {}; it.dlk[key] = rec;
+}
+function dimApply(it, key, r) {
+  if (r.f) { Object.assign(it, r.f); return; }   // held in place (older locks too)
+  const side = r.side;
+  if (it.type === 'partition') {
+    const vt = Math.abs(it.x1 - it.x2) < Math.abs(it.y1 - it.y2), c = vt ? it.x1 : it.y1, th = (it.thickness || S.defaults.wallT) / 2, b = dimStop(r); if (!b) { delete it.dlk[key]; return; }
+    const w = r.ref === 'wall', lo = vt ? (w ? b[0] : b[2]) : (w ? b[1] : b[3]), hi = vt ? (w ? b[2] : b[0]) : (w ? b[3] : b[1]);
+    const t = side === 'w1' ? lo + th + r.gap : hi - th - r.gap, d = t - c; if (Math.abs(d) < 0.01) return;
+    const len = Math.hypot(it.x2 - it.x1, it.y2 - it.y1) || 1, n = [-(it.y2 - it.y1) / len, (it.x2 - it.x1) / len]; wallShift(it, (vt ? n[0] : n[1]) * d); return;
+  }
+  if (side === 'a' || side === 'a2') {   // along its wall, measured from the end of the wall
+    const f = wallFrame(it.wall), hv = S.hvac.items.includes(it), al = hv ? it.w : along(it), lim = hv && it.side < 0 ? f.half + wallT() : f.half;
+    it.s = side === 'a' ? -lim + r.gap + al / 2 : lim - r.gap - al / 2; return;
+  }
+  const re = dimRect(it), now = ({h:re[0], h2:re[2], v:re[1], v2:re[3]})[side];
+  let t = r.edge;
+  if (r.ref !== 'abs') { const se = dimStopEdge(r, side); if (se == null) { delete it.dlk[key]; return; } t = side === 'h' || side === 'v' ? se + r.gap : se - r.gap; }
+  const d = t - now; if (Math.abs(d) < 0.01) return;
+  if (side === 'h' || side === 'h2') dimShift(it, d, 0); else dimShift(it, 0, d);
+}
+function dimLockIcon(it, key, ax, fs, w, ref) {
   const lk = dimLocked(it, key), s = fs * 0.78, c = lk ? 'var(--accent)' : 'var(--muted)', ww = s * 0.9, h = s * 0.72;
-  return `<g class="dimlock" data-dimlock="${it.id}|${key}|${ax}" transform="translate(${w / 2 + s * 1.15} 0)" style="cursor:pointer"><title>${lk ? 'Locked: this distance is held (the element will not move). Click to unlock.' : 'Lock this distance: the element is held where it is'}</title>
+  return `<g class="dimlock" data-dimlock="${it.id}|${key}|${ax}|${ref || 'abs'}" transform="translate(${w / 2 + s * 1.15} 0)" style="cursor:pointer"><title>${lk ? 'Locked: this distance is kept, also when the building is resized. Click to unlock.' : 'Lock this distance: it stays the same when the building is resized or the neighbour moves'}</title>
     <circle r="${s * 0.95}" fill="var(--plan-bg)" fill-opacity=".95" stroke="${c}" stroke-width="1" vector-effect="non-scaling-stroke"/>
     <path d="M ${-ww * 0.32} ${-h * 0.1} V ${-h * 0.5} A ${ww * 0.32} ${ww * 0.32} 0 0 1 ${ww * 0.32} ${-h * 0.5} ${lk ? `V ${-h * 0.1}` : `V ${-h * 0.62}`}" fill="none" stroke="${c}" stroke-width="1.6" vector-effect="non-scaling-stroke" ${lk ? '' : `transform="translate(${ww * 0.36} 0)"`}/>
     <rect x="${-ww / 2}" y="${-h * 0.12}" width="${ww}" height="${h * 0.72}" rx="${s * 0.12}" fill="${lk ? c : 'var(--plan-bg)'}" stroke="${c}" stroke-width="1.4" vector-effect="non-scaling-stroke"/></g>`;
 }
-function dimLockToggle(spec) {
-  const [id, key, ax] = spec.split('|'), it = dimOwner(id); if (!it) return;
-  if (dimLocked(it, key)) { delete it.dlk[key]; if (!Object.keys(it.dlk).length) delete it.dlk; }
-  else { it.dlk = it.dlk || {}; it.dlk[key] = {ax, f:dimFrozen(it, ax, key)}; }
-}
-// held elements are put back before every draw, so no way of moving them (drag, arrows, typing, resize) changes a locked distance
+// locked distances are put back before every draw (two passes: a neighbour that follows a wall moves first), so the element keeps its distance
 function enforceDimLocks() {
-  for (const it of [...S.items, ...S.fpens, ...S.walls, ...S.ladders, ...S.light.items, ...S.hvac.items]) if (it.dlk) for (const r of Object.values(it.dlk)) if (r && r.f) Object.assign(it, r.f);
+  const all = [...S.items, ...S.fpens, ...S.walls, ...S.ladders, ...S.light.items, ...S.hvac.items].filter(it => it.dlk);
+  for (let pass = 0; pass < 2; pass++) for (const it of all) if (it.dlk) for (const [k, r] of Object.entries(it.dlk)) if (r) dimApply(it, k, r);
 }
 function clearanceDims(it, fs) {
-  const L = S.room.length/2, W = S.room.width/2, [x1, y1, x2, y2] = bbox(it), [cx, cy] = center(it), o = [];
+  const L = S.room.length/2, W = S.room.width/2, [x1, y1, x2, y2] = bbox(it), [cx, cy] = center(it), o = [], refs = {};
   const ln = (a, b, c, d) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="var(--sel)" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   const label = (key, x, y, val, rot, move, alone) => {
     DIMS[key] = {value:Math.round(val), move, alone, locked:dimLocked(it, key)};
     const w = fs * (fmt(val).length * 0.62 + 1.2), h = fs * 1.5;
     return `<g class="dim" data-dim="${key}" transform="translate(${x} ${y})${rot ? ' rotate(-90)' : ''}"><title>Click to edit this distance</title>
       <rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="${h/3}" fill="var(--plan-bg)" fill-opacity=".9" stroke="var(--sel)" stroke-width="1" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
-      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${dimLockIcon(it, key, rot ? 'y' : 'x', fs, w)}</g>`;
+      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${dimLockIcon(it, key, rot ? 'y' : 'x', fs, w, refs[key])}</g>`;
   };
   if (it.type === 'block' || it.type === 'fpen') {
     // gap to the nearest equipment on each side (overlapping across that direction), else to the wall on that side
@@ -1818,11 +1861,13 @@ function clearanceDims(it, fs) {
       : S.items.filter(o2 => o2 !== it && o2.type !== 'door' && !(o2.end_of === it.id));
     // stops: other equipment, and straight internal walls by their thickness (so a gap ends at the wall of its own room)
     const stops = [...oi.map(q => [q, bbox(q)]), ...S.walls.filter(w => Math.abs(w.x1 - w.x2) < 1 || Math.abs(w.y1 - w.y2) < 1).map(w => { const h = (w.thickness || S.defaults.wallT) / 2;
-      return [{type:'partition'}, [Math.min(w.x1, w.x2) - h, Math.min(w.y1, w.y2) - h, Math.max(w.x1, w.x2) + h, Math.max(w.y1, w.y2) + h]]; })];
+      return [{type:'partition', wid:w.id}, [Math.min(w.x1, w.x2) - h, Math.min(w.y1, w.y2) - h, Math.max(w.x1, w.x2) + h, Math.max(w.y1, w.y2) + h]]; })];
     const pick = (f, v, best) => { let r = null, m = best; for (const [q, b] of stops) { if (!f(b)) continue; const x = v(b); if (best < 0 ? x > m : x < m) { m = x; r = q; } } return [m, r]; };
     let [lft, nl] = pick(r => ovY(r) && r[2] <= x1 + 1, r => r[2], -Infinity), [rgt, nr] = pick(r => ovY(r) && r[0] >= x2 - 1, r => r[0], Infinity);
     let [top, nt] = pick(r => ovX(r) && r[3] <= y1 + 1, r => r[3], -Infinity), [bot, nb] = pick(r => ovX(r) && r[1] >= y2 - 1, r => r[1], Infinity);
-    if (host) { const hb = bbox(host); lft = hb[0]; rgt = hb[2]; top = hb[1]; bot = hb[3]; nl = nr = nt = nb = null; }
+    const refOf = (n, v) => !isFinite(v) ? 'wall' : n && n.type === 'partition' ? 'part:' + n.wid : n && n.id != null ? 'item:' + n.id : 'abs';
+    refs.h = refOf(nl, lft); refs.h2 = refOf(nr, rgt); refs.v = refOf(nt, top); refs.v2 = refOf(nb, bot);
+    if (host) { const hb = bbox(host); lft = hb[0]; rgt = hb[2]; top = hb[1]; bot = hb[3]; nl = nr = nt = nb = null; refs.h = refs.h2 = refs.v = refs.v2 = 'host:' + host.id; }
     const own = lockOwner(it), pad = (nb2, x, y) => { const b = lockOwner(nb2); if (!lockable(own) || !lockable(b) || b === own) return '';
       const lk = isLocked(own, b); return lockIcon([x, y], own, b, lk, fs * 0.75, lk ? `Locked to ${b.number || 'this neighbour'} at this gap: they move as one. Click to unlock.` : `Lock to ${b.number || 'this neighbour'} keeping this gap, so they move together`); };
     const tied = nb2 => nb2 && lockGroup([own]).includes(lockOwner(nb2));
@@ -1852,6 +1897,7 @@ function clearanceDims(it, fs) {
     const dimTo = (from, to, key, sign) => { const d = to - from; if (d <= 1) return;
       const p0 = pt(f, from, t), p1 = pt(f, to, t), m = pt(f, (from + to)/2, t);
       o.push(ln(p0[0], p0[1], p1[0], p1[1]), label(key, m[0], m[1], d, rot, v => shift(sign * (v - d)))); };
+    refs.a = left > -Infinity ? 'abs' : 'wall'; refs.a2 = right < Infinity ? 'abs' : 'wall';
     if (left > -Infinity) dimTo(left, a0, 'a', 1); else if (it.s <= 0) dimTo(-f.half, a0, 'a', 1);
     if (right < Infinity) dimTo(a1, right, 'a2', -1); else if (it.s > 0) dimTo(a1, f.half, 'a2', -1);
   }
@@ -2092,7 +2138,7 @@ function wallDims(w, fs) {
     const wd = fs * (fmt(val).length * 0.62 + 1.2), h = fs * 1.5;
     return `<g class="dim" data-dim="${key}" transform="translate(${pos[0]} ${pos[1]})${G.vt ? '' : ' rotate(-90)'}"><title>Clear distance to ${to}: click to edit</title>
       <rect x="${-wd/2}" y="${-h/2}" width="${wd}" height="${h}" rx="${h/3}" fill="var(--plan-bg)" fill-opacity=".9" stroke="var(--sel)" stroke-width="1" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
-      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${dimLockIcon(w, key, G.vt ? 'x' : 'y', fs, wd)}</g>`;
+      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${dimLockIcon(w, key, G.vt ? 'x' : 'y', fs, wd, key === 'w1' ? (G.loW ? 'part:' + G.loW.id : 'wall') : (G.hiW ? 'part:' + G.hiW.id : 'wall'))}</g>`;
   };
   // typing a value moves this wall, never past the wall (or building face) on the other side
   const move = d => { if (isPinned(w)) { pinMsg(); return; } d = clamp(d, -G.g1, G.g2); if (!d) return;
@@ -6788,7 +6834,7 @@ function renderSheetBody(out, fs, px) {
 // Distances from the selected HVAC unit, clickable like the GA ones: along its wall to the next unit on the same face
 // (or to the end of the wall / an internal wall), and for a ceiling unit, its distance off the wall
 function hvDims(u, fs, px) {
-  const f = wallFrame(u.wall), T = wallT(), o = [], outside = u.side < 0, inset = outside ? -1 : 1;
+  const refs = {}, f = wallFrame(u.wall), T = wallT(), o = [], outside = u.side < 0, inset = outside ? -1 : 1;
   const a0 = u.s - u.w / 2, a1 = u.s + u.w / 2, base = outside ? -T : hvOff(u);
   const tl = outside ? -T - u.d - fs * 1.6 : base + u.d + fs * 1.6, rot = !horizWall(u.wall);
   const ln = (p, q) => `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="var(--sel)" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
@@ -6797,7 +6843,7 @@ function hvDims(u, fs, px) {
     const w = fs * (fmt(val).length * 0.62 + 1.2), h = fs * 1.5;
     return `<g class="dim" data-dim="${key}" transform="translate(${m[0]} ${m[1]})${vert ? ' rotate(-90)' : ''}"><title>Click to edit this distance</title>
       <rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="${h/3}" fill="var(--plan-bg)" fill-opacity=".9" stroke="var(--sel)" stroke-width="1" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
-      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${dimLockIcon(u, key, vert ? 'y' : 'x', fs, w)}</g>`;
+      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${dimLockIcon(u, key, vert ? 'y' : 'x', fs, w, refs[key])}</g>`;
   };
   // neighbours along the wall: other units on the same wall and face; inside, also internal walls crossing this wall
   const near = S.hvac.items.filter(o2 => o2 !== u && o2.wall === u.wall && Math.sign(o2.side || 1) === Math.sign(u.side || 1)).map(o2 => [o2.s - o2.w / 2, o2.s + o2.w / 2]);
@@ -6809,6 +6855,7 @@ function hvDims(u, fs, px) {
   const left = near.filter(([, b]) => b <= a0 + 1).reduce((m, [, b]) => Math.max(m, b), -lim);
   const right = near.filter(([b]) => b >= a1 - 1).reduce((m, [b]) => Math.min(m, b), lim);
   const half = Math.max(0, f.half - u.w / 2);
+  refs['hv-a'] = left === -lim ? 'wall' : 'abs'; refs['hv-a2'] = right === lim ? 'wall' : 'abs';
   const along = (from, to, key, sign) => { const d = to - from; if (d <= 1) return;
     o.push(ln(pt(f, from, tl), pt(f, to, tl)), label(key, pt(f, (from + to) / 2, tl), d, rot, v => { u.s = clamp(u.s + sign * (v - d), -half, half); })); };
   along(left, a0, 'hv-a', 1); along(a1, right, 'hv-a2', -1);
@@ -6822,7 +6869,7 @@ function hvDims(u, fs, px) {
 // direction, internal walls) or else the inside face of the building; dirs: 'h' left/right, 'v' up/down.
 // apply(dx, dy) moves the element; typing a value moves it so the gap becomes that value.
 function gapDims(r, others, dirs, keyp, fs, apply, owner) {
-  const L = S.room.length / 2, W = S.room.width / 2, o = [], [x1, y1, x2, y2] = r, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+  const refs = {}, L = S.room.length / 2, W = S.room.width / 2, o = [], [x1, y1, x2, y2] = r, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
   const walls = S.walls.map(w => { const t = (w.thickness || S.defaults.wallT) / 2; return [Math.min(w.x1, w.x2) - t, Math.min(w.y1, w.y2) - t, Math.max(w.x1, w.x2) + t, Math.max(w.y1, w.y2) + t]; });
   const obs = [...others, ...walls];
   const ln = (a, b, c, d) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="var(--sel)" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
@@ -6831,18 +6878,20 @@ function gapDims(r, others, dirs, keyp, fs, apply, owner) {
     const w = fs * (fmt(val).length * 0.62 + 1.2), h = fs * 1.5;
     return `<g class="dim" data-dim="${key}" transform="translate(${x} ${y})${rot ? ' rotate(-90)' : ''}"><title>Click to edit this distance</title>
       <rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="${h/3}" fill="var(--plan-bg)" fill-opacity=".9" stroke="var(--sel)" stroke-width="1" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
-      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${owner ? dimLockIcon(owner, key, rot ? 'y' : 'x', fs, w) : ''}</g>`;
+      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${owner ? dimLockIcon(owner, key, rot ? 'y' : 'x', fs, w, refs[key]) : ''}</g>`;
   };
   const ovY = q => q[1] < y2 - 1 && q[3] > y1 + 1, ovX = q => q[0] < x2 - 1 && q[2] > x1 + 1;
   if (dirs.includes('h')) {
     const lft = obs.filter(q => ovY(q) && q[2] <= x1 + 1).reduce((m, q) => Math.max(m, q[2]), -L);
     const rgt = obs.filter(q => ovY(q) && q[0] >= x2 - 1).reduce((m, q) => Math.min(m, q[0]), L);
+    refs[keyp + 'h'] = lft === -L ? 'wall' : 'abs'; refs[keyp + 'h2'] = rgt === L ? 'wall' : 'abs';
     if (x1 - lft > 1) o.push(ln(lft, cy, x1, cy), label(keyp + 'h', (lft + x1) / 2, cy - fs, x1 - lft, false, v => [v - (x1 - lft), 0]));
     if (rgt - x2 > 1) o.push(ln(x2, cy, rgt, cy), label(keyp + 'h2', (x2 + rgt) / 2, cy - fs, rgt - x2, false, v => [-(v - (rgt - x2)), 0]));
   }
   if (dirs.includes('v')) {
     const top = obs.filter(q => ovX(q) && q[3] <= y1 + 1).reduce((m, q) => Math.max(m, q[3]), -W);
     const bot = obs.filter(q => ovX(q) && q[1] >= y2 - 1).reduce((m, q) => Math.min(m, q[1]), W);
+    refs[keyp + 'v'] = top === -W ? 'wall' : 'abs'; refs[keyp + 'v2'] = bot === W ? 'wall' : 'abs';
     if (y1 - top > 1) o.push(ln(cx, top, cx, y1), label(keyp + 'v', cx - fs, (top + y1) / 2, y1 - top, true, v => [0, v - (y1 - top)]));
     if (bot - y2 > 1) o.push(ln(cx, y2, cx, bot), label(keyp + 'v2', cx - fs, (y2 + bot) / 2, bot - y2, true, v => [0, -(v - (bot - y2))]));
   }
