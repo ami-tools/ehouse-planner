@@ -6734,10 +6734,14 @@ function renderSheetBody(out, fs, px) {
       }
       out.push('</g>');
       if (g.rail) {   // handrails on the open sides of the landing and along the stair
-        const ln = [], oth = stOthers(it), seg = (a, b) => { for (const [u, v] of stClip(a, b, oth)) ln.push(`M ${u[0]} ${u[1]} L ${v[0]} ${v[1]}`); }, D = g.D, hw = g.Wl / 2;
+        const ln = [], posts = [], oth = stOthers(it), D = g.D, hw = g.Wl / 2,
+          seg = (a, b) => { for (const [u, v] of stClip(a, b, oth)) { ln.push(`M ${u[0]} ${u[1]} L ${v[0]} ${v[1]}`);   // posts at both ends and at most 1200 mm apart
+            const len = Math.hypot(v[0] - u[0], v[1] - u[1]), n = Math.max(1, Math.ceil(len / 1200 - 1e-9)); for (let i = 0; i <= n; i++) posts.push([u[0] + (v[0] - u[0]) * i / n, u[1] + (v[1] - u[1]) * i / n]); } };
         if (!g.stair || g.dir === 'out') { if (g.free) seg(g.pt(-hw, 0), g.pt(hw, 0)); seg(g.pt(-hw, 0), g.pt(-hw, D)); seg(g.pt(hw, 0), g.pt(hw, D)); if (g.stair) { seg(g.pt(-hw, D), g.pt(g.ds - g.Ws / 2, D)); seg(g.pt(g.ds + g.Ws / 2, D), g.pt(hw, D)); seg(g.pt(g.ds - g.Ws / 2, D), g.pt(g.ds - g.Ws / 2, D + g.run)); seg(g.pt(g.ds + g.Ws / 2, D), g.pt(g.ds + g.Ws / 2, D + g.run)); } else seg(g.pt(-hw, D), g.pt(hw, D)); }
         else { const s = g.sg, v0 = g.Ws <= D ? D - g.Ws : 0, v1 = g.Ws <= D ? D : g.Ws; seg(g.pt(-s * hw, 0), g.pt(-s * hw, D)); seg(g.pt(-s * hw, D), g.pt(s * hw, D)); if (v0 > 0) seg(g.pt(s * hw, 0), g.pt(s * hw, v0)); seg(g.pt(s * hw, v0), g.pt(s * (hw + g.run), v0)); seg(g.pt(s * hw, v1), g.pt(s * (hw + g.run), v1)); }
-        out.push(`<path d="${ln.join(' ')}" stroke="#222" stroke-opacity=".7" stroke-width="2.2" ${NS} pointer-events="none"/>`);
+        out.push(`<path d="${ln.join(' ')}" stroke="#222" stroke-opacity=".75" stroke-width="${Math.max(50, px(2.2))}" pointer-events="none"/>`);
+        const ps = Math.max(80, px(5)), seen = new Set();   // handrail posts (a shared corner once)
+        for (const q of posts) { const key = Math.round(q[0] / 20) + ',' + Math.round(q[1] / 20); if (seen.has(key)) continue; seen.add(key); out.push(`<rect x="${q[0] - ps / 2}" y="${q[1] - ps / 2}" width="${ps}" height="${ps}" fill="var(--plan-bg)" stroke="#222" stroke-width="1.2" ${NS} pointer-events="none"/>`); }
       }
       const lc = [(g.landing[0] + g.landing[2]) / 2, (g.landing[1] + g.landing[3]) / 2];
       out.push(shText(lc[0], lc[1], stNo(it), fs * 1.05, col));
