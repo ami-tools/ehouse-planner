@@ -1084,16 +1084,16 @@ function exportData() {
         ...((it.fix || []).length ? {fixings:it.fix.map(h => ({x:h.x, y:h.y, dia:h.dia}))} : {}),
         // a group: also written as an assembly (line-up order as tier) for the Revit side
         ...(egOf(it) ? {equipment_group:egName(it.eg), assembly:egName(it.eg), assembly_id:it.eg, tier:egTier(it), end_cover:S.eqGroups[it.eg].end_cover || 0} : {}),
-        ...((it.locks || []).length ? {locked_with:it.locks.map(id => byId(id)?.number).filter(Boolean)} : {}), ...(it.pinned ? {pinned:true} : {})});
+        ...((it.locks || []).length ? {locked_with:it.locks.map(id => byId(id)?.number).filter(Boolean)} : {}), ...(it.pinned ? {pinned:true} : {}), ...(it.dlk ? {dim_locks:it.dlk} : {})});
     } else {
       data.objects.push({type:'wall_equipment', width:it.width, depth:it.depth, center_x:r1(cx), center_y:r1(cy), center_z:0,
         mount_type:'wall', height_3d:it.height_3d, number:it.number, description:it.description, wall:isInternal(it.wall) ? 'internal:' + it.wall.slice(1) : it.wall, wall_offset:it.wall_offset || 0,
-        ...(isInternal(it.wall) ? {face:it.face || 'b', faces:dirWord(weNormal(it))} : {}), ...(it.pinned ? {pinned:true} : {}),
+        ...(isInternal(it.wall) ? {face:it.face || 'b', faces:dirWord(weNormal(it))} : {}), ...(it.pinned ? {pinned:true} : {}), ...(it.dlk ? {dim_locks:it.dlk} : {}),
         door_side:it.door_side, door_type:it.door_type, door_flip:!!it.door_flip, future:!!it.future, clearance_zone:!it.no_clear, electrical:isElec(it), door_sections:bays(it),
         weight_kg:it.weight_kg ?? null, library_id:it.lib_id || null, ...(it.heat_w != null ? {heat_load_w:it.heat_w} : {}), ...(it.open_angle ? {door_open_angle:it.open_angle} : {}), ...(+it.door_leaf > 0 ? {door_leaf_width:+it.door_leaf} : {})});
     }
   }
-  if (S.walls.length) data.walls = S.walls.map(w => ({id:w.id, x1:w.x1, y1:w.y1, x2:w.x2, y2:w.y2, thickness:w.thickness || S.defaults.wallT, ...(w.pinned ? {pinned:true} : {})}));
+  if (S.walls.length) data.walls = S.walls.map(w => ({id:w.id, x1:w.x1, y1:w.y1, x2:w.x2, y2:w.y2, thickness:w.thickness || S.defaults.wallT, ...(w.pinned ? {pinned:true} : {}), ...(w.dlk ? {dim_locks:w.dlk} : {})}));
   // overhead runs: centre line from (x1,y1) to (x2,y2); elevation = underside above the floor
   { const G = Object.keys(S.eqGroups).map(g => [g, egTotals(g)]).filter(([, t]) => t && t.n > 1);
     if (G.length) data.equipment_groups = G.map(([g, t]) => ({name:egName(g), members:t.numbers, width:Math.round(t.w), depth:Math.round(t.d), height:Math.round(t.h), weight_kg:Math.round(t.kg) || null, heat_load_w:Math.round(t.heat) || null})); }
@@ -1101,7 +1101,7 @@ function exportData() {
   { const R = rooms(); if (R.length > 1 || (S.roomNames || []).length) data.rooms = R.map(r => ({number:r.n, name:roomNameOf(r) || null, area_m2:Math.round(r.area * 100) / 100,
       label_x:Math.round(r.lx), label_y:Math.round(r.ly), extent:[r.x0, r.y0, r.x1, r.y1].map(Math.round)})); }
   if (S.fpens.length) data.floor_penetrations = S.fpens.map(q => ({number:q.number, description:q.description || '', center_x:r1(q.cx), center_y:r1(q.cy), width:q.width, length:q.depth,
-    x0:r1(q.cx - q.width / 2), y0:r1(q.cy - q.depth / 2), x1:r1(q.cx + q.width / 2), y1:r1(q.cy + q.depth / 2), ...(q.pinned ? {pinned:true} : {})}));
+    x0:r1(q.cx - q.width / 2), y0:r1(q.cy - q.depth / 2), x1:r1(q.cx + q.width / 2), y1:r1(q.cy + q.depth / 2), ...(q.pinned ? {pinned:true} : {}), ...(q.dlk ? {dim_locks:q.dlk} : {})}));
   if (S.ladders.length) data.cable_ladders = S.ladders.map(l => ({id:l.id, number:l.number, kind:l.kind, x1:r1(l.x1), y1:r1(l.y1), x2:r1(l.x2), y2:r1(l.y2),
     length:r1(ladLen(l)), width:l.width, elevation:l.elevation, rail_height:l.rail, level:lvlOf(l).name, level_id:lvlId(l), ...(l.elOwn ? {elevation_override:true} : {}),
     ...(l.drop1 || l.drop2 ? {drops:{...(l.drop1 ? {start:l.drop1} : {}), ...(l.drop2 ? {end:l.drop2} : {})}} : {}), ...(l.pinned ? {pinned:true} : {})}));
@@ -1128,12 +1128,12 @@ function importData(data) {
   const wallIds = {}, lockPending = [];   // exported internal wall id -> new id (doors refer to them); locks by number
   for (const w of (data.walls || [])) {
     const id = nextId++; if (w.id != null) wallIds[w.id] = id;
-    S.walls.push({id, type:'partition', x1:+w.x1, y1:+w.y1, x2:+w.x2, y2:+w.y2, thickness:+w.thickness || S.defaults.wallT, ...(w.pinned ? {pinned:true} : {})});
+    S.walls.push({id, type:'partition', x1:+w.x1, y1:+w.y1, x2:+w.x2, y2:+w.y2, thickness:+w.thickness || S.defaults.wallT, ...(w.pinned ? {pinned:true} : {}), ...(w.dim_locks && typeof w.dim_locks === 'object' ? {dlk:w.dim_locks} : {})});
   }
   const bendR = (data.cable_ladder_bends || []).map(b => +b.inner_radius).find(v => v >= 0);
   if (bendR != null) S.defaults.ladBendR = bendR;
   for (const f of (Array.isArray(data.floor_penetrations) ? data.floor_penetrations : [])) {
-    const w = +f.width > 0 ? +f.width : 500, d = +f.length > 0 ? +f.length : 300, q = {id:nextId++, type:'fpen', number:String(f.number || '').slice(0, 20), description:String(f.description || '').slice(0, 80), width:w, depth:d, ...(f.pinned ? {pinned:true} : {})};
+    const w = +f.width > 0 ? +f.width : 500, d = +f.length > 0 ? +f.length : 300, q = {id:nextId++, type:'fpen', number:String(f.number || '').slice(0, 20), description:String(f.description || '').slice(0, 80), width:w, depth:d, ...(f.pinned ? {pinned:true} : {}), ...(f.dim_locks && typeof f.dim_locks === 'object' ? {dlk:f.dim_locks} : {})};
     placeFpen(q, +f.center_x || 0, +f.center_y || 0, true); S.fpens.push(q);
   }
   // ladder levels: from the file, else one level at the height most runs use (other runs keep their own height)
@@ -1162,7 +1162,7 @@ function importData(data) {
         is_double:!!o.is_double, flip_hand:!!o.flip_hand, flip_facing:!!o.flip_facing, number:o.number || '', ...(o.pinned ? {pinned:true} : {}), ...(o.opening ? {opening:true} : {}), ...(o.double_acting ? {two_way:true} : {}), ...(+o.swing_angle_deg > 0 && +o.swing_angle_deg !== 90 ? {swing:clamp(Math.round(+o.swing_angle_deg), 30, 180)} : {}),
         ...(o.active_leaf_end === 'end' ? {active:'end'} : {}),
         ...(o.leaves === 'unequal' || o.leaves === 'active_fixed' ? {leaves:'fixed', ...(+o.active_leaf_width > 0 ? {active_w:+o.active_leaf_width} : {})} : {})};
-      it.s = isInternal(wall) ? sOf(wallFrame(wall), cx, cy) : horizWall(wall) ? cx : cy; reclampWall(it); S.items.push(it);
+      it.s = isInternal(wall) ? sOf(wallFrame(wall), cx, cy) : horizWall(wall) ? cx : cy; reclampWall(it); if (o.dim_locks && typeof o.dim_locks === 'object') it.dlk = o.dim_locks; S.items.push(it);
     } else if (o.type === 'block' || o.mount_type === 'floor') {
       const it = {id:nextId++, type:'block', width:+o.width || 600, depth:+o.depth || 600, height_3d:+o.height_3d || 0,
         orientation:Math.round((+o.rotation_deg || 0) / 90) % 4, number:o.number || '', description:o.description || '',
@@ -1172,6 +1172,7 @@ function importData(data) {
       if (+o.door_open_angle > 0) it.open_angle = +o.door_open_angle;
       if (o.future) it.future = true;
       if (o.pinned) it.pinned = true;
+      if (o.dim_locks && typeof o.dim_locks === 'object') it.dlk = o.dim_locks;
       if (o.clearance_zone === false) it.no_clear = true;
       if (o.electrical != null) it.elec = !!o.electrical;
       if (+o.door_sections > 1) it.door_bays = +o.door_sections;
@@ -1202,7 +1203,7 @@ function importData(data) {
         height_3d:+o.height_3d || 0, wall_offset:+o.wall_offset || 0, number:o.number || '', description:o.description || '',
         door_side:o.door_side || 'front', door_type:o.door_type || 'single', door_flip:!!o.door_flip,
         ...(+o.weight_kg > 0 ? {weight_kg:+o.weight_kg} : {}), ...(+o.heat_load_w > 0 ? {heat_w:+o.heat_load_w} : {}), ...(+o.door_open_angle > 0 ? {open_angle:+o.door_open_angle} : {}), ...(o.future ? {future:true} : {}), ...(o.pinned ? {pinned:true} : {}), ...(o.clearance_zone === false ? {no_clear:true} : {}), ...(o.library_id ? {lib_id:o.library_id} : {}), ...(o.electrical != null ? {elec:!!o.electrical} : {}), ...(+o.door_sections > 1 ? {door_bays:+o.door_sections} : {}), ...(+o.door_leaf_width > 0 ? {door_leaf:+o.door_leaf_width} : {})};
-      it.s = isInternal(wall) ? sOf(wallFrame(wall), cx, cy) : horizWall(wall) ? cx : cy; reclampWall(it); S.items.push(it);
+      it.s = isInternal(wall) ? sOf(wallFrame(wall), cx, cy) : horizWall(wall) ? cx : cy; reclampWall(it); if (o.dim_locks && typeof o.dim_locks === 'object') it.dlk = o.dim_locks; S.items.push(it);
     }
   }
   for (const [it, nums] of lockPending) for (const n of nums) { const b = S.items.find(i => i.type === 'block' && i.end_of == null && i.number === n && i !== it); if (b) { it.locks = [...new Set([...(it.locks || []), b.id])]; b.locks = [...new Set([...(b.locks || []), it.id])]; } }
@@ -1350,6 +1351,7 @@ function syncEndPanels() {
   for (const id of [...S.selSet]) if (!byId(id)) S.selSet.delete(id);
 }
 function renderPlan() {
+  enforceDimLocks();
   syncEndPanels();
   const L = S.room.length, W = S.room.width, pad = Math.max(L, W) * 0.1 + wallT();
   clampView();
@@ -1774,15 +1776,35 @@ function doorsText(it) {
 // Distances from the selected element to the nearest walls. Each label is clickable;
 // DIMS[key].move(v) returns the shift that makes that distance equal v.
 let DIMS = {};
+/* ---------- dimension locks: a padlock on every dimension of the selected element. Locked = the element is held where it is on that axis
+   (drag, nudge, typed position and typed distance all leave it), so the distance cannot change. Stored on the element as dlk. ---------- */
+const dimFrozen = (it, ax) => it.type === 'partition' ? {x1:it.x1, y1:it.y1, x2:it.x2, y2:it.y2} : it.type === 'wall_equipment' ? {s:it.s} : ax === 'x' ? {cx:it.cx} : {cy:it.cy};
+const dimLocked = (it, key) => !!(it.dlk && it.dlk[key]);
+function dimLockIcon(it, key, ax, fs, w) {
+  const lk = dimLocked(it, key), s = fs * 0.78, c = lk ? 'var(--accent)' : 'var(--muted)', ww = s * 0.9, h = s * 0.72;
+  return `<g class="dimlock" data-dimlock="${it.id}|${key}|${ax}" transform="translate(${w / 2 + s * 1.15} 0)" style="cursor:pointer"><title>${lk ? 'Locked: this distance is held (the element will not move). Click to unlock.' : 'Lock this distance: the element is held where it is'}</title>
+    <circle r="${s * 0.95}" fill="var(--plan-bg)" fill-opacity=".95" stroke="${c}" stroke-width="1" vector-effect="non-scaling-stroke"/>
+    <path d="M ${-ww * 0.32} ${-h * 0.1} V ${-h * 0.5} A ${ww * 0.32} ${ww * 0.32} 0 0 1 ${ww * 0.32} ${-h * 0.5} ${lk ? `V ${-h * 0.1}` : `V ${-h * 0.62}`}" fill="none" stroke="${c}" stroke-width="1.6" vector-effect="non-scaling-stroke" ${lk ? '' : `transform="translate(${ww * 0.36} 0)"`}/>
+    <rect x="${-ww / 2}" y="${-h * 0.12}" width="${ww}" height="${h * 0.72}" rx="${s * 0.12}" fill="${lk ? c : 'var(--plan-bg)'}" stroke="${c}" stroke-width="1.4" vector-effect="non-scaling-stroke"/></g>`;
+}
+function dimLockToggle(spec) {
+  const [id, key, ax] = spec.split('|'), it = byId(+id); if (!it) return;
+  if (dimLocked(it, key)) { delete it.dlk[key]; if (!Object.keys(it.dlk).length) delete it.dlk; }
+  else { it.dlk = it.dlk || {}; it.dlk[key] = {ax, f:dimFrozen(it, ax)}; }
+}
+// held elements are put back before every draw, so no way of moving them (drag, arrows, typing, resize) changes a locked distance
+function enforceDimLocks() {
+  for (const it of [...S.items, ...S.fpens, ...S.walls]) if (it.dlk) for (const r of Object.values(it.dlk)) if (r && r.f) Object.assign(it, r.f);
+}
 function clearanceDims(it, fs) {
   const L = S.room.length/2, W = S.room.width/2, [x1, y1, x2, y2] = bbox(it), [cx, cy] = center(it), o = [];
   const ln = (a, b, c, d) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="var(--sel)" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   const label = (key, x, y, val, rot, move, alone) => {
-    DIMS[key] = {value:Math.round(val), move, alone};
+    DIMS[key] = {value:Math.round(val), move, alone, locked:dimLocked(it, key)};
     const w = fs * (fmt(val).length * 0.62 + 1.2), h = fs * 1.5;
     return `<g class="dim" data-dim="${key}" transform="translate(${x} ${y})${rot ? ' rotate(-90)' : ''}"><title>Click to edit this distance</title>
       <rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="${h/3}" fill="var(--plan-bg)" fill-opacity=".9" stroke="var(--sel)" stroke-width="1" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
-      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text></g>`;
+      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${dimLockIcon(it, key, rot ? 'y' : 'x', fs, w)}</g>`;
   };
   if (it.type === 'block' || it.type === 'fpen') {
     // gap to the nearest equipment on each side (overlapping across that direction), else to the wall on that side
@@ -2063,11 +2085,11 @@ function wallDims(w, fs) {
   const o = [], m = (G.a0 + G.a1) / 2, P = (a, b) => G.vt ? [a, b] : [b, a];
   const ln = (p, q) => `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="var(--sel)" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   const label = (key, pos, val, apply, to) => {
-    DIMS[key] = {value:Math.round(val), apply};
+    DIMS[key] = {value:Math.round(val), apply, locked:dimLocked(w, key)};
     const wd = fs * (fmt(val).length * 0.62 + 1.2), h = fs * 1.5;
     return `<g class="dim" data-dim="${key}" transform="translate(${pos[0]} ${pos[1]})${G.vt ? '' : ' rotate(-90)'}"><title>Clear distance to ${to}: click to edit</title>
       <rect x="${-wd/2}" y="${-h/2}" width="${wd}" height="${h}" rx="${h/3}" fill="var(--plan-bg)" fill-opacity=".9" stroke="var(--sel)" stroke-width="1" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
-      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text></g>`;
+      <text y="${fs*0.35}" text-anchor="middle" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="var(--sel)">${fmt(val)}</text>${dimLockIcon(w, key, G.vt ? 'x' : 'y', fs, wd)}</g>`;
   };
   // typing a value moves this wall, never past the wall (or building face) on the other side
   const move = d => { if (isPinned(w)) { pinMsg(); return; } d = clamp(d, -G.g1, G.g2); if (!d) return;
@@ -3904,7 +3926,7 @@ function duplicateSel() {
   const idMap = new Map(src.map(it => [it.id, null]));
   for (const it of src) {
     const c = JSON.parse(JSON.stringify(it));
-    c.id = nextId++; c.number = dupNumber(it.number); idMap.set(it.id, c.id); delete c.pinned;
+    c.id = nextId++; c.number = dupNumber(it.number); idMap.set(it.id, c.id); delete c.pinned; delete c.dlk;
     if (c.type === 'block') placeFloor(c, it.cx + dx, it.cy + dy, true);
     else { const half = wallFrame(c.wall).half - along(c) / 2, step = along(c); c.s = it.s + step <= half ? it.s + step : it.s - step >= -half ? it.s - step : it.s; reclampWall(c); }
     S.items.push(c); news.push(c);
@@ -3978,6 +4000,7 @@ function roomEditOpen(g) {
 let dimKey = null;
 function openDimEdit(g) {
   const d = DIMS[g.dataset.dim]; if (!d) return;
+  if (d.locked) { const c = $('cursor'); if (c) c.textContent = 'This distance is locked: unlock it (padlock) to change it'; return; }
   const fr = document.querySelector('.plan-frame').getBoundingClientRect(), r = g.getBoundingClientRect();
   dimKey = g.dataset.dim;
   dimEdit.style.left = (r.left + r.width/2 - fr.left) + 'px';
@@ -4069,6 +4092,8 @@ svg.addEventListener('pointerdown', e => {
   if (bl) { e.preventDefault(); const L2 = S.bf.locks = S.bf.locks || [], k2 = bl.dataset.bflock, ix = L2.indexOf(k2); if (ix < 0) L2.push(k2); else L2.splice(ix, 1); commit(true); return; }
   const lk = e.target.closest('[data-lock]');
   if (lk) { e.preventDefault(); const [a, b] = lk.dataset.lock.split(',').map(v => byId(+v)); lockToggle(a, b); commit(true); return; }
+  const dlk = e.target.closest('[data-dimlock]');
+  if (dlk) { e.preventDefault(); dimLockToggle(dlk.dataset.dimlock); commit(true); return; }
   const dg = e.target.closest('[data-dim]');
   if (dg) { e.preventDefault(); openDimEdit(dg); return; }
   if (!gaLike()) { sheetDown(e); return; }
