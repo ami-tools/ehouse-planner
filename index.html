@@ -1385,7 +1385,10 @@ function renderPlan() {
   const dimV = (a, b, x, t) => out.push(dline(x, a, x, b), dline(x - tick, a, x + tick, a), dline(x - tick, b, x + tick, b), dtext(x - px(6), (a + b)/2, t, true));
   // strings, from the building out: equipment chain (top and bottom), internal rooms, external
   // each side's strings start beyond the doors that swing out of that wall (outward or double-acting), so a swing never crosses them
-  const outSwing = wall => S.items.filter(d => d.type === 'door' && d.wall === wall && !d.opening && (d.flip_facing || d.two_way)).map(doorSwingRect);
+  // stairs and landings stand outside the building too (shown in the GA): the strings start beyond them
+  const stBoxes = S.st.items.flatMap(i => { const g = stGeom(i); return g ? [g.landing, ...(g.stair ? [g.stair] : [])] : []; });
+  const outSwing = wall => [...S.items.filter(d => d.type === 'door' && d.wall === wall && !d.opening && (d.flip_facing || d.two_way)).map(doorSwingRect),
+    ...stBoxes.filter(r => wall === 'top' ? r[1] < -W/2 - 1 : wall === 'bottom' ? r[3] > W/2 + 1 : wall === 'left' ? r[0] < -L/2 - 1 : r[2] > L/2 + 1)];
   const topOut = Math.min(-W/2 - T, ...outSwing('top').map(r => r[1] - px(4))), leftOut = Math.min(-L/2 - T, ...outSwing('left').map(r => r[0] - px(4)));
   const botOut = Math.max(W/2 + T, ...outSwing('bottom').map(r => r[3] + px(4)));
   const eqY = topOut - dimOff, dy = eqY - px(40), dx = leftOut - dimOff;
