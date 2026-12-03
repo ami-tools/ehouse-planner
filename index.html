@@ -1564,6 +1564,7 @@ function renderPlan() {
   const order = [...S.items].sort((a, b) => S.selSet.has(a.id) - S.selSet.has(b.id));
   if (onLad) out.push('<g pointer-events="none" opacity=".45">');
   for (const it of order) out.push(renderItem(it, fs));
+  if (S.sheet === 'ga' && S.st.items.length) { out.push('<g pointer-events="none" opacity=".8">'); S.st.items.forEach(it => stDraw(out, it, fs, px, true)); out.push('</g>'); }   // stairs and landings: shown, edited on their own tab
   for (const q of S.fpens) out.push(renderFpen(q, fs));
   if (onLad) out.push('</g>');
   // cable ladders are overhead: drawn over the equipment, dashed (faded and out of reach on the General Arrangement)
@@ -6610,6 +6611,43 @@ function shRect(r, a) { return `<rect x="${r[0]}" y="${r[1]}" width="${r[2] - r[
 function shText(x, y, t, fs, col, extra = '') {
   return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="600" font-family="var(--mono)" fill="${col}" paint-order="stroke" stroke="var(--plan-bg)" stroke-width="${fs * .3}" pointer-events="none" ${extra}>${esc(t)}</text>`;
 }
+// one stair and landing (landing, stair with treads and arrow, handrails, labels); ro: drawn read-only (in the General Arrangement)
+function stDraw(out, it, fs, px, ro) {
+      const g = stGeom(it); if (!g) return;
+      const on = !ro && shIsSel(it.id), col = on ? 'var(--sel)' : '#3b6f8f', lf = on ? 'var(--sel)' : '#3b6f8f';
+      out.push(ro ? '<g pointer-events="none">' : `<g data-sid="${it.id}" style="cursor:pointer">`);
+      out.push(shRect(g.landing, `fill="${lf}" fill-opacity=".22" stroke="${col}" stroke-width="2" ${NS}`));
+      out.push(shRect(g.landing, `fill="url(#hPen)" fill-opacity=".5" stroke="none" ${NS} pointer-events="none"`));
+      if (g.stair) {
+        out.push(shRect(g.stair, `fill="${lf}" fill-opacity=".12" stroke="${col}" stroke-width="1.6" ${NS}`));
+        const lines = [];
+        for (let k = 1; k < g.treads + 1; k++) {
+          if (g.dir === 'left' || g.dir === 'right') { const u = g.sg * (g.Wl / 2 + k * g.going), v0 = g.Ws <= g.D ? g.D - g.Ws : 0, v1 = g.Ws <= g.D ? g.D : g.Ws, a = g.pt(u, v0), b = g.pt(u, v1); lines.push(`M ${a[0]} ${a[1]} L ${b[0]} ${b[1]}`); }
+          else { const v = g.D + k * g.going, a = g.pt(g.ds - g.Ws / 2, v), b = g.pt(g.ds + g.Ws / 2, v); lines.push(`M ${a[0]} ${a[1]} L ${b[0]} ${b[1]}`); }
+        }
+        out.push(`<path d="${lines.join(' ')}" stroke="${col}" stroke-width="1" ${NS} pointer-events="none"/>`);
+        // arrow up the stair: from the foot towards the landing
+        const mid = g.dir === 'out' ? [g.pt(g.ds, g.D + g.run), g.pt(g.ds, g.D + 120)] : (() => { const vm = (g.Ws <= g.D ? g.D - g.Ws / 2 : g.Ws / 2); return [g.pt(g.sg * (g.Wl / 2 + g.run), vm), g.pt(g.sg * (g.Wl / 2 + 120), vm)]; })();
+        const ax = mid[1][0] - mid[0][0], ay = mid[1][1] - mid[0][1], al = Math.hypot(ax, ay) || 1, ux = ax / al, uy = ay / al, h = px(7);
+        out.push(`<path d="M ${mid[0][0]} ${mid[0][1]} L ${mid[1][0]} ${mid[1][1]} M ${mid[1][0] - ux * h - uy * h * .6} ${mid[1][1] - uy * h + ux * h * .6} L ${mid[1][0]} ${mid[1][1]} L ${mid[1][0] - ux * h + uy * h * .6} ${mid[1][1] - uy * h - ux * h * .6}" fill="none" stroke="${col}" stroke-width="1.4" ${NS} pointer-events="none"/>`);
+      }
+      out.push('</g>');
+      if (g.rail) {   // handrails on the open sides of the landing and along the stair
+        const RL = railOf(g.railType), ln = [], posts = [], oth = stOthers(it), D = g.D, hw = g.Wl / 2,
+          seg = (a, b) => { for (const [u, v] of stClip(a, b, oth)) { ln.push(`M ${u[0]} ${u[1]} L ${v[0]} ${v[1]}`);   // posts at both ends and at most 1200 mm apart
+            const len = Math.hypot(v[0] - u[0], v[1] - u[1]), n = Math.max(1, Math.ceil(len / RL.span - 1e-9)); for (let i = 0; i <= n; i++) posts.push([u[0] + (v[0] - u[0]) * i / n, u[1] + (v[1] - u[1]) * i / n]); } };
+        if (!g.stair || g.dir === 'out') { if (g.free) seg(g.pt(-hw, 0), g.pt(hw, 0)); seg(g.pt(-hw, 0), g.pt(-hw, D)); seg(g.pt(hw, 0), g.pt(hw, D)); if (g.stair) { seg(g.pt(-hw, D), g.pt(g.ds - g.Ws / 2, D)); seg(g.pt(g.ds + g.Ws / 2, D), g.pt(hw, D)); seg(g.pt(g.ds - g.Ws / 2, D), g.pt(g.ds - g.Ws / 2, D + g.run)); seg(g.pt(g.ds + g.Ws / 2, D), g.pt(g.ds + g.Ws / 2, D + g.run)); } else seg(g.pt(-hw, D), g.pt(hw, D)); }
+        else { const s = g.sg, v0 = g.Ws <= D ? D - g.Ws : 0, v1 = g.Ws <= D ? D : g.Ws; seg(g.pt(-s * hw, 0), g.pt(-s * hw, D)); seg(g.pt(-s * hw, D), g.pt(s * hw, D)); if (v0 > 0) seg(g.pt(s * hw, 0), g.pt(s * hw, v0)); seg(g.pt(s * hw, v0), g.pt(s * (hw + g.run), v0)); seg(g.pt(s * hw, v1), g.pt(s * (hw + g.run), v1)); }
+        out.push(`<path d="${ln.join(' ')}" stroke="#222" stroke-opacity=".75" stroke-width="${Math.max(RL.od, px(2.2))}" pointer-events="none"/>`);
+        const ps = Math.max(80, px(5)), seen = new Set();   // handrail posts (a shared corner once)
+        for (const q of posts) { const key = Math.round(q[0] / 20) + ',' + Math.round(q[1] / 20); if (seen.has(key)) continue; seen.add(key); out.push(`<rect x="${q[0] - ps / 2}" y="${q[1] - ps / 2}" width="${ps}" height="${ps}" fill="var(--plan-bg)" stroke="#222" stroke-width="1.2" ${NS} pointer-events="none"/>`); }
+      }
+      const lc = [(g.landing[0] + g.landing[2]) / 2, (g.landing[1] + g.landing[3]) / 2];
+      out.push(shText(lc[0], lc[1], stNo(it), fs * 1.05, col));
+      if (it.pinned && !ro) out.push(shText(g.landing[0] + px(9), g.landing[1] + px(9), '📌', fs * .9, col));
+      if (g.stair) out.push(shText((g.stair[0] + g.stair[2]) / 2, (g.stair[1] + g.stair[3]) / 2 + (g.dir === 'out' ? 0 : 0), `${g.risers} × ${Math.round(g.riser)} · ${fmt(g.going)}`, fs * .8, col));
+      out.push(shText(lc[0], lc[1] + fs * 1.5, `${fmt(g.Wl)} × ${fmt(g.D)} landing${g.noStair ? ' only' : ''}`, fs * .75, col));
+}
 function ghostGA(out, fs, ladders, op) {
   out.push(`<g pointer-events="none" opacity="${op}">`);
   for (const it of S.items) out.push(renderItem(it, fs));
@@ -6725,42 +6763,7 @@ function renderSheetBody(out, fs, px) {
       const r = [c[0] - (tv[0] ? hw : 260), c[1] - (tv[1] ? hw : 260), c[0] + (tv[0] ? hw : 260), c[1] + (tv[1] ? hw : 260)];
       out.push(`<g data-sid="D${d.id}" style="cursor:${tool === 'stair' ? 'copy' : 'default'}">${shRect(r, 'fill="transparent"')}${!has && P.drop > 0 ? shRect(r, `fill="none" stroke="var(--danger)" stroke-width="1.4" stroke-dasharray="5 3" ${NS} pointer-events="none"`) : ''}</g>`);
     }
-    S.st.items.forEach((it, idx) => {
-      const g = stGeom(it); if (!g) return;
-      const on = shIsSel(it.id), col = on ? 'var(--sel)' : '#3b6f8f', lf = on ? 'var(--sel)' : '#3b6f8f';
-      out.push(`<g data-sid="${it.id}" style="cursor:pointer">`);
-      out.push(shRect(g.landing, `fill="${lf}" fill-opacity=".22" stroke="${col}" stroke-width="2" ${NS}`));
-      out.push(shRect(g.landing, `fill="url(#hPen)" fill-opacity=".5" stroke="none" ${NS} pointer-events="none"`));
-      if (g.stair) {
-        out.push(shRect(g.stair, `fill="${lf}" fill-opacity=".12" stroke="${col}" stroke-width="1.6" ${NS}`));
-        const lines = [];
-        for (let k = 1; k < g.treads + 1; k++) {
-          if (g.dir === 'left' || g.dir === 'right') { const u = g.sg * (g.Wl / 2 + k * g.going), v0 = g.Ws <= g.D ? g.D - g.Ws : 0, v1 = g.Ws <= g.D ? g.D : g.Ws, a = g.pt(u, v0), b = g.pt(u, v1); lines.push(`M ${a[0]} ${a[1]} L ${b[0]} ${b[1]}`); }
-          else { const v = g.D + k * g.going, a = g.pt(g.ds - g.Ws / 2, v), b = g.pt(g.ds + g.Ws / 2, v); lines.push(`M ${a[0]} ${a[1]} L ${b[0]} ${b[1]}`); }
-        }
-        out.push(`<path d="${lines.join(' ')}" stroke="${col}" stroke-width="1" ${NS} pointer-events="none"/>`);
-        // arrow up the stair: from the foot towards the landing
-        const mid = g.dir === 'out' ? [g.pt(g.ds, g.D + g.run), g.pt(g.ds, g.D + 120)] : (() => { const vm = (g.Ws <= g.D ? g.D - g.Ws / 2 : g.Ws / 2); return [g.pt(g.sg * (g.Wl / 2 + g.run), vm), g.pt(g.sg * (g.Wl / 2 + 120), vm)]; })();
-        const ax = mid[1][0] - mid[0][0], ay = mid[1][1] - mid[0][1], al = Math.hypot(ax, ay) || 1, ux = ax / al, uy = ay / al, h = px(7);
-        out.push(`<path d="M ${mid[0][0]} ${mid[0][1]} L ${mid[1][0]} ${mid[1][1]} M ${mid[1][0] - ux * h - uy * h * .6} ${mid[1][1] - uy * h + ux * h * .6} L ${mid[1][0]} ${mid[1][1]} L ${mid[1][0] - ux * h + uy * h * .6} ${mid[1][1] - uy * h - ux * h * .6}" fill="none" stroke="${col}" stroke-width="1.4" ${NS} pointer-events="none"/>`);
-      }
-      out.push('</g>');
-      if (g.rail) {   // handrails on the open sides of the landing and along the stair
-        const RL = railOf(g.railType), ln = [], posts = [], oth = stOthers(it), D = g.D, hw = g.Wl / 2,
-          seg = (a, b) => { for (const [u, v] of stClip(a, b, oth)) { ln.push(`M ${u[0]} ${u[1]} L ${v[0]} ${v[1]}`);   // posts at both ends and at most 1200 mm apart
-            const len = Math.hypot(v[0] - u[0], v[1] - u[1]), n = Math.max(1, Math.ceil(len / RL.span - 1e-9)); for (let i = 0; i <= n; i++) posts.push([u[0] + (v[0] - u[0]) * i / n, u[1] + (v[1] - u[1]) * i / n]); } };
-        if (!g.stair || g.dir === 'out') { if (g.free) seg(g.pt(-hw, 0), g.pt(hw, 0)); seg(g.pt(-hw, 0), g.pt(-hw, D)); seg(g.pt(hw, 0), g.pt(hw, D)); if (g.stair) { seg(g.pt(-hw, D), g.pt(g.ds - g.Ws / 2, D)); seg(g.pt(g.ds + g.Ws / 2, D), g.pt(hw, D)); seg(g.pt(g.ds - g.Ws / 2, D), g.pt(g.ds - g.Ws / 2, D + g.run)); seg(g.pt(g.ds + g.Ws / 2, D), g.pt(g.ds + g.Ws / 2, D + g.run)); } else seg(g.pt(-hw, D), g.pt(hw, D)); }
-        else { const s = g.sg, v0 = g.Ws <= D ? D - g.Ws : 0, v1 = g.Ws <= D ? D : g.Ws; seg(g.pt(-s * hw, 0), g.pt(-s * hw, D)); seg(g.pt(-s * hw, D), g.pt(s * hw, D)); if (v0 > 0) seg(g.pt(s * hw, 0), g.pt(s * hw, v0)); seg(g.pt(s * hw, v0), g.pt(s * (hw + g.run), v0)); seg(g.pt(s * hw, v1), g.pt(s * (hw + g.run), v1)); }
-        out.push(`<path d="${ln.join(' ')}" stroke="#222" stroke-opacity=".75" stroke-width="${Math.max(RL.od, px(2.2))}" pointer-events="none"/>`);
-        const ps = Math.max(80, px(5)), seen = new Set();   // handrail posts (a shared corner once)
-        for (const q of posts) { const key = Math.round(q[0] / 20) + ',' + Math.round(q[1] / 20); if (seen.has(key)) continue; seen.add(key); out.push(`<rect x="${q[0] - ps / 2}" y="${q[1] - ps / 2}" width="${ps}" height="${ps}" fill="var(--plan-bg)" stroke="#222" stroke-width="1.2" ${NS} pointer-events="none"/>`); }
-      }
-      const lc = [(g.landing[0] + g.landing[2]) / 2, (g.landing[1] + g.landing[3]) / 2];
-      out.push(shText(lc[0], lc[1], stNo(it), fs * 1.05, col));
-      if (it.pinned) out.push(shText(g.landing[0] + px(9), g.landing[1] + px(9), '📌', fs * .9, col));
-      if (g.stair) out.push(shText((g.stair[0] + g.stair[2]) / 2, (g.stair[1] + g.stair[3]) / 2 + (g.dir === 'out' ? 0 : 0), `${g.risers} × ${Math.round(g.riser)} · ${fmt(g.going)}`, fs * .8, col));
-      out.push(shText(lc[0], lc[1] + fs * 1.5, `${fmt(g.Wl)} × ${fmt(g.D)} landing${g.noStair ? ' only' : ''}`, fs * .75, col));
-    });
+    S.st.items.forEach(it => stDraw(out, it, fs, px, false));
   } else if (sh === 'portal') {
     const B = S.bf, P = S.pf, W = extW(), L = extL(), fr = pfFrames(), xs = bfCrosses(), m = bfMembers();
     ghostGA(out, fs, false, .1);
