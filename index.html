@@ -5230,10 +5230,22 @@ const bfLk = k => (S.bf.locks || []).includes(k);
 // running straight out from the landing or along the wall to its left or right (seen from outside, facing the door)
 const stDoors = () => S.items.filter(i => i.type === 'door' && ['top', 'bottom', 'left', 'right'].includes(i.wall));
 const stDoor = st => S.items.find(i => i.type === 'door' && i.id === st.door) || null;
+// handrail library: Webforge (Valmont) Monowills systems, from the product pages on webforge.com.au. Only what the pages state is given as fact;
+// a missing value (post spacing of the tubular rail, rail height) is the planner default and is marked so. Check against the current Webforge documents and AS/NZS 1657.
+const RAIL_LIB = [
+  {id:'mw-steel', name:'Monowills tubular handrail, steel', mat:'Steel (250)', od:42.4, top:'32NB / 32 SCH10 top rail', knee:'25NB / 25 SCH10 knee rail', post:'angle stanchions', span:1200, spanSrc:false, h:1000, hSrc:false, std:'AS/NZS 1657', fin:'Untreated, hot-dip galvanised, painted or powder coated', src:'https://www.webforge.com.au/access/monowills/specifications'},
+  {id:'mw-ss', name:'Monowills tubular handrail, stainless 316', mat:'Stainless steel (316)', od:42.4, top:'32NB / 32 SCH10 top rail', knee:'25NB / 25 SCH10 knee rail', post:'angle stanchions', span:1200, spanSrc:false, h:1000, hSrc:false, std:'AS/NZS 1657', fin:'Passivated or electropolished', src:'https://www.webforge.com.au/access/monowills/specifications'},
+  {id:'mw-alu', name:'Monowills tubular handrail, aluminium', mat:'Aluminium (6063-T6)', od:46, top:'46 OD x 3.5 mm top rail', knee:'', post:'40 x 52 x 5 mm angle stanchions (P, W, C, S types)', span:1200, spanSrc:false, h:1000, hSrc:false, std:'AS/NZS 1657', fin:'Anodised, painted or powder coated', src:'https://www.webforge.com.au/access/monowills/specifications'},
+  {id:'link', name:'Monowills Link (no-weld handrail)', mat:'Malleable iron fittings (min 350 MPa), pre-galvanised', od:42.4, top:'tube size not stated (planner draws 42.4 mm)', knee:'', post:'cast fittings, TORX stainless grub screws', span:1200, spanSrc:false, h:1000, hSrc:false, std:'', fin:'Pre-galvanised', src:'https://www.webforge.com.au/access/link/features'},
+  {id:'mw-bal', name:'Monowills balustrade', mat:'Steel / stainless / aluminium', od:42.4, top:'handrail with 12 mm vertical rods at 100 mm centres', knee:'', post:'stanchions, max 1.7 m apart', span:1700, spanSrc:true, h:1000, hSrc:true, std:'AS/NZS 1170 Table 3.3 C3; BCA 125 mm sphere, 1 m height', fin:'', src:'https://www.webforge.com.au/access/monowills/balustrades'}
+];
+const railOf = id => RAIL_LIB.find(r => r.id === id) || RAIL_LIB[0];
+const railOpts = cur => RAIL_LIB.map(r => `<option value="${r.id}" ${(cur || RAIL_LIB[0].id) === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+const railNote = id => { const r = railOf(id); return `<p class="note"><b>${esc(r.name)}</b>: ${esc(r.mat)}. ${esc(r.top)}${r.knee ? '; ' + esc(r.knee) : ''}; ${esc(r.post)}. Posts drawn at most ${fmt(r.span)} mm apart${r.spanSrc ? '' : ' (planner default: Webforge does not state the spacing on its pages)'}; rail height ${fmt(r.h)} mm${r.hSrc ? '' : ' (default, not stated)'}. ${esc(r.std)}${r.std ? '. ' : ''}<a href="${r.src}" target="_blank" rel="noopener">Webforge page</a></p>`; };
 // every stair and landing keeps its own properties (copied from the defaults the first time it is used); the settings only decide the values of new ones
 function stOwn(it) {
   const P = S.st, d = stDoor(it), o = it.o = it.o || {};
-  const def = {drop:P.drop, riserMax:P.riserMax, going:P.going, width:P.width, landingD:P.landingD, full:!!P.full, rail:!!P.rail};
+  const def = {drop:P.drop, riserMax:P.riserMax, going:P.going, width:P.width, landingD:P.landingD, full:!!P.full, rail:!!P.rail, railType:P.railType || RAIL_LIB[0].id};
   for (const k of Object.keys(def)) if (o[k] === undefined) o[k] = def[k];
   o.drop = P.drop = S.room.ffl ?? 418;   // the floor height is the building's FFL
   if (o.landingW === undefined) o.landingW = d ? Math.max(P.minLandingW, (+d.length || 900) + 2 * P.landingExtra) : P.minLandingW;
@@ -5268,7 +5280,7 @@ function stGeom(st) {
     if (st.dir === 'left' || st.dir === 'right') { const v0 = Ws <= D ? D - Ws : 0, v1 = Ws <= D ? D : Ws; stair = box(sg * Wl / 2, sg * (Wl / 2 + run), v0, v1); }
     else stair = box(ds - Ws / 2, ds + Ws / 2, D, D + run);
   }
-  return {free:!!st.free, noStair, d, n, tv, ctr, ds, full, rail:!!o.rail, pt, box, landing:box(-Wl / 2, Wl / 2, 0, D), stair, risers, riser, treads, going, run, Wl, D, Ws, sg, drop, dir:st.dir || 'out'};
+  return {free:!!st.free, noStair, d, n, tv, ctr, ds, full, rail:!!o.rail, railType:o.railType, pt, box, landing:box(-Wl / 2, Wl / 2, 0, D), stair, risers, riser, treads, going, run, Wl, D, Ws, sg, drop, dir:st.dir || 'out'};
 }
 // the rectangles other landings and stairs (and the building) occupy: what a landing snaps to, and where handrails are left off
 const stOthers = it => { const L = extL() / 2, W = extW() / 2, out = [[-L, -W, L, W]]; for (const o of S.st.items) { if (o === it) continue; const g = stGeom(o); if (!g) continue; out.push(g.landing); if (g.stair) out.push(g.stair); } return out; };
@@ -6734,12 +6746,12 @@ function renderSheetBody(out, fs, px) {
       }
       out.push('</g>');
       if (g.rail) {   // handrails on the open sides of the landing and along the stair
-        const ln = [], posts = [], oth = stOthers(it), D = g.D, hw = g.Wl / 2,
+        const RL = railOf(g.railType), ln = [], posts = [], oth = stOthers(it), D = g.D, hw = g.Wl / 2,
           seg = (a, b) => { for (const [u, v] of stClip(a, b, oth)) { ln.push(`M ${u[0]} ${u[1]} L ${v[0]} ${v[1]}`);   // posts at both ends and at most 1200 mm apart
-            const len = Math.hypot(v[0] - u[0], v[1] - u[1]), n = Math.max(1, Math.ceil(len / 1200 - 1e-9)); for (let i = 0; i <= n; i++) posts.push([u[0] + (v[0] - u[0]) * i / n, u[1] + (v[1] - u[1]) * i / n]); } };
+            const len = Math.hypot(v[0] - u[0], v[1] - u[1]), n = Math.max(1, Math.ceil(len / RL.span - 1e-9)); for (let i = 0; i <= n; i++) posts.push([u[0] + (v[0] - u[0]) * i / n, u[1] + (v[1] - u[1]) * i / n]); } };
         if (!g.stair || g.dir === 'out') { if (g.free) seg(g.pt(-hw, 0), g.pt(hw, 0)); seg(g.pt(-hw, 0), g.pt(-hw, D)); seg(g.pt(hw, 0), g.pt(hw, D)); if (g.stair) { seg(g.pt(-hw, D), g.pt(g.ds - g.Ws / 2, D)); seg(g.pt(g.ds + g.Ws / 2, D), g.pt(hw, D)); seg(g.pt(g.ds - g.Ws / 2, D), g.pt(g.ds - g.Ws / 2, D + g.run)); seg(g.pt(g.ds + g.Ws / 2, D), g.pt(g.ds + g.Ws / 2, D + g.run)); } else seg(g.pt(-hw, D), g.pt(hw, D)); }
         else { const s = g.sg, v0 = g.Ws <= D ? D - g.Ws : 0, v1 = g.Ws <= D ? D : g.Ws; seg(g.pt(-s * hw, 0), g.pt(-s * hw, D)); seg(g.pt(-s * hw, D), g.pt(s * hw, D)); if (v0 > 0) seg(g.pt(s * hw, 0), g.pt(s * hw, v0)); seg(g.pt(s * hw, v0), g.pt(s * (hw + g.run), v0)); seg(g.pt(s * hw, v1), g.pt(s * (hw + g.run), v1)); }
-        out.push(`<path d="${ln.join(' ')}" stroke="#222" stroke-opacity=".75" stroke-width="${Math.max(50, px(2.2))}" pointer-events="none"/>`);
+        out.push(`<path d="${ln.join(' ')}" stroke="#222" stroke-opacity=".75" stroke-width="${Math.max(RL.od, px(2.2))}" pointer-events="none"/>`);
         const ps = Math.max(80, px(5)), seen = new Set();   // handrail posts (a shared corner once)
         for (const q of posts) { const key = Math.round(q[0] / 20) + ',' + Math.round(q[1] / 20); if (seen.has(key)) continue; seen.add(key); out.push(`<rect x="${q[0] - ps / 2}" y="${q[1] - ps / 2}" width="${ps}" height="${ps}" fill="var(--plan-bg)" stroke="#222" stroke-width="1.2" ${NS} pointer-events="none"/>`); }
       }
@@ -7231,6 +7243,7 @@ function renderSheetPanel() {
       h.push(`<div class="grp"><h2>Selected ${stNo(it)} · landing</h2>
         <label class="chk"><input type="checkbox" data-act="stStair" ${g.noStair ? '' : 'checked'}> Stair down to the ground (untick for a landing only)</label>
         <label class="chk"><input type="checkbox" data-act="stRailSel" ${o.rail ? 'checked' : ''}> Handrails</label>
+        ${o.rail ? `<label class="f"><span>Railing (Webforge)</span><select data-set="stsel.railType">${railOpts(o.railType)}</select></label>${railNote(o.railType)}` : ''}
         <div class="row2">${sfld('X (centre)', 'stsel.x', it.x, S.grid)}${sfld('Y (centre)', 'stsel.y', it.y, S.grid)}${sfld('Width', 'stsel.landingW', g.Wl, 50)}${sfld('Depth', 'stsel.landingD', g.D, 50)}
         <label class="f"><span>Turned (R)</span><select data-set="stsel.rot">${[[0, 'Stair side up'], [90, 'Stair side right'], [180, 'Stair side down'], [270, 'Stair side left']].map(([v, t]) => `<option value="${v}" ${(it.rot || 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="f"><span>Stair direction</span><select data-set="stsel.dir"><option value="out" ${it.dir === 'out' || !it.dir ? 'selected' : ''}>Straight out</option><option value="left" ${it.dir === 'left' ? 'selected' : ''}>Along the landing, left</option><option value="right" ${it.dir === 'right' ? 'selected' : ''}>Along the landing, right</option></select></label>
@@ -7242,6 +7255,7 @@ function renderSheetPanel() {
         <label class="chk"><input type="checkbox" data-act="stStair" ${g.noStair ? '' : 'checked'}> Stair down to the ground (untick for a landing only)</label>
         <label class="chk"><input type="checkbox" data-act="stFullSel" ${o.full ? 'checked' : ''}> Landing across the full building width</label>
         <label class="chk"><input type="checkbox" data-act="stRailSel" ${o.rail ? 'checked' : ''}> Handrails</label>
+        ${o.rail ? `<label class="f"><span>Railing (Webforge)</span><select data-set="stsel.railType">${railOpts(o.railType)}</select></label>${railNote(o.railType)}` : ''}
         <div class="row2"><label class="f"><span>Direction</span><select data-set="stsel.dir"><option value="out" ${it.dir === 'out' || !it.dir ? 'selected' : ''}>Straight out</option><option value="left" ${it.dir === 'left' ? 'selected' : ''}>Along the wall, left</option><option value="right" ${it.dir === 'right' ? 'selected' : ''}>Along the wall, right</option></select></label>
         ${sfld('Max riser', 'stsel.riserMax', o.riserMax, 5)}${sfld('Going', 'stsel.going', g.going, 5)}${sfld('Stair width', 'stsel.width', g.Ws, 50)}${sfld('Landing depth', 'stsel.landingD', g.D, 50)}${g.full ? '' : sfld('Landing width', 'stsel.landingW', g.Wl, 50)}</div>
         <p class="note">${g.noStair ? 'Landing only: no stair.' : g.risers ? `${g.risers} risers of ${fmt(g.riser)} mm, ${g.treads} treads of ${fmt(g.going)} mm, run ${fmt(g.run)} mm.` : 'No stair needed: the floor is at ground level.'} These values belong to this stair and landing only.</p>
@@ -7249,6 +7263,7 @@ function renderSheetPanel() {
     h.push(`<details class="imp"><summary>Defaults for new stairs and landings</summary><div class="grp"><div class="row2">${sfld('Floor height above ground', 'st.drop', P.drop, 10)}${sfld('Max riser', 'st.riserMax', P.riserMax, 5)}${sfld('Going (tread)', 'st.going', P.going, 5)}${sfld('Stair width', 'st.width', P.width, 50)}${sfld('Landing depth', 'st.landingD', P.landingD, 50)}${sfld('Landing margin each side of door', 'st.landingExtra', P.landingExtra, 25)}${sfld('Min landing width', 'st.minLandingW', P.minLandingW, 50)}</div>
       <label class="chk"><input type="checkbox" data-act="stFull" ${P.full ? 'checked' : ''}> Landing across the full building width</label>
       <label class="chk"><input type="checkbox" data-act="stRail" ${P.rail ? 'checked' : ''}> Handrails</label>
+      <label class="f"><span>Railing (Webforge)</span><select data-set="st.railType">${railOpts(P.railType)}</select></label>
       <p class="note">Every stair and landing has its own properties, set when you select it. These defaults only give the starting values of ones you place afterwards; changing them does not change the ones already placed. The number of risers is the floor height divided by the max riser, rounded up, so the rise is even. The going is longer than the setting when the rise is low, so that two risers plus a going reaches 550, unless you type a going. Checks: riser up to 225, going at least 215, two risers plus a going between 550 and 700 (AS 1657 industrial stair limits), no more than 16 risers in a flight. A design aid: check against AS 1657 and the NCC.</p></div></details>`);
     if (its.length) h.push(`<div class="tablewrap"><table><thead><tr><th>Stair</th><th>Door</th><th class="num">Height</th><th class="num">Risers</th><th class="num">Riser</th><th class="num">Run</th><th>Landing</th></tr></thead><tbody>${its.map(it => { const g = stGeom(it); return `<tr data-sid="${it.id}" class="${S.shSel === it.id ? 'on' : ''}"><td>${stNo(it)}</td><td>${g.d ? esc(g.d.number || g.d.wall) + ' · ' + esc(g.d.wall) : 'free'}</td><td class="num">${fmt(g.drop)}</td><td class="num">${g.noStair ? '–' : g.risers}</td><td class="num">${g.risers && !g.noStair ? fmt(g.riser) : ''}</td><td class="num">${g.risers && !g.noStair ? fmt(g.run) : ''}</td><td>${fmt(g.Wl)} × ${fmt(g.D)}</td></tr>`; }).join('')}</tbody></table></div>`);
   } else if (sh === 'portal') {
@@ -7364,7 +7379,7 @@ $('tab-sheet').addEventListener('change', e => {
   }
   if (obj === 'stsel') {
     const it = S.st.items.find(q => q.id === S.shSel); if (!it) return;
-    if (key === 'dir') it.dir = raw; else if (key === 'rot') it.rot = [90, 180, 270].includes(+raw) ? +raw : 0; else if (key === 'x' || key === 'y') { if (isFinite(val)) it[key] = val; } else if (val > 0 || (key === 'drop' && val === 0)) { stOwn(it)[key] = val; if (key === 'going') it.o.goingManual = true; }
+    if (key === 'railType') stOwn(it).railType = RAIL_LIB.some(r => r.id === raw) ? raw : RAIL_LIB[0].id; else if (key === 'dir') it.dir = raw; else if (key === 'rot') it.rot = [90, 180, 270].includes(+raw) ? +raw : 0; else if (key === 'x' || key === 'y') { if (isFinite(val)) it[key] = val; } else if (val > 0 || (key === 'drop' && val === 0)) { stOwn(it)[key] = val; if (key === 'going') it.o.goingManual = true; }
     commit(true); return;
   }
   if (obj === 'bfgap') {
@@ -7415,6 +7430,7 @@ exportData = function () {
     const rect = r => ({x0:r1(r[0]), y0:r1(r[1]), x1:r1(r[2]), y1:r1(r[3])});
     d.stairs = {settings:sts, items:rows.map(({it, g}) => ({number:stNo(it), ...(it.free ? {free:true, x:r1(it.x), y:r1(it.y), rotation_deg:it.rot || 0, direction:it.dir || 'out'} : {door_wall:g.d.wall, door_pos:r1(+g.d.s || 0), door_number:g.d.number || '', direction:it.dir || 'out'}), has_stair:!g.noStair, properties:{...stOwn(it)},
       landing:{...rect(g.landing), width:r1(g.Wl), depth:r1(g.D), top_height:r1(g.drop)},
+      handrail:g.rail ? {system:railOf(g.railType).name, material:railOf(g.railType).mat, post_spacing_max:railOf(g.railType).span, height:railOf(g.railType).h, source:railOf(g.railType).src} : null,
       stair:g.stair ? {...rect(g.stair), width:r1(g.Ws), risers:g.risers, riser_height:r1(g.riser), treads:g.treads, going:r1(g.going), run:r1(g.run)} : null}))}; }
   const {items:ci, ...cs} = S.cols;
   d.support_columns = {settings:cs, columns:colSorted().map(c => ({number:colNo(c), x:r1(c.x), y:r1(c.y), size:cs.size}))};
